@@ -1,0 +1,4 @@
+h5/wechat/config.php
+node_modules/
+__pycache__/
+.DS_Store
