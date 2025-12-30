@@ -1,1 +1,5 @@
-document.getElementById('app').innerHTML = '<p class="loading">页面建设中</p>'
+import { register, start } from './router.js'
+import home from './pages/home.js'
+
+for (const m of [home]) register(m)
+start()

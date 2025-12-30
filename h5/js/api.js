@@ -1,0 +1,26 @@
+/** 统一数据入口：页面只调用 api(name, params)，不关心数据来自演示后端还是真实接口 */
+import config from './config.js'
+import { createMock, ApiError } from './mock.js'
+
+async function remote(name, params) {
+  try {
+    const res = await fetch(`${config.apiBase}/${name}`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params || {}),
+    })
+    const body = await res.json()
+    if (body.code !== 0) throw new ApiError(body.msg || '请求失败', body.error)
+    return body.data
+  } catch (e) {
+    if (e instanceof ApiError) throw e
+    throw new ApiError('网络异常，请稍后重试', 'NETWORK')
+  }
+}
+
+const mock = createMock({ storage: localStorage })
+// 串行执行，避免并发读写互相覆盖
+let queue = Promise.resolve()
+const local = (name, params) => (queue = queue.catch(() => {}).then(() => mock(name, params)))
+
+export const isDemo = config.apiMode === 'demo'
+export const api = isDemo ? local : remote

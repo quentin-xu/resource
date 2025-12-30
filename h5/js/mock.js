@@ -1,0 +1,196 @@
+/** 演示后端：实现与真实接口相同的方法，数据保存在本机。所有业务校验都在这里，页面不做最终判断 */
+import * as R from './rules.js'
+import * as Seed from './seed.js'
+
+const KEY = 'qd_h5_v1'
+
+export class ApiError extends Error {
+  constructor(message, code = 'BAD_REQUEST') { super(message); this.code = code }
+}
+const fail = (msg, code) => { throw new ApiError(msg, code) }
+
+export function createMock({ storage, clock = () => Date.now() }) {
+  let S
+  const read = () => {
+    try { const v = JSON.parse(storage.getItem(KEY)); if (v && v.version === 1) return v } catch { /* 无数据或已损坏则重建 */ }
+    return Seed.initialState(clock())
+  }
+  const save = () => { try { storage.setItem(KEY, JSON.stringify(S)) } catch { /* 无痕模式下仅本次有效 */ } }
+
+  const now = () => clock()
+  const nextId = () => ++S.seq
+  const user = () => S.user || fail('请先登录', 'UNAUTHORIZED')
+  const coachUser = () => { const u = user(); if (u.role !== 'coach') fail('请使用教练账号登录', 'FORBIDDEN'); return u }
+  const find = (list, id, name) => list.find(x => String(x.id) === String(id)) || fail(`${name}不存在或已下架`, 'NOT_FOUND')
+  const locked = () => S.orders.reduce((n, o) => n + (o.lock || 0), 0)
+  const available = () => S.balance - locked()
+  const money = (n, text) => { if (n) { S.balance += n; S.ledger.unshift({ t: now(), n, text }) } }
+  const addPoints = (n, text) => { S.points += n; S.pointLog.unshift({ t: now(), n, text }) }
+  const text = (v, name, max = 200) => {
+    const s = String(v ?? '').trim()
+    if (!s) fail(`请填写${name}`)
+    if (s.length > max) fail(`${name}不能超过 ${max} 字`)
+    return s
+  }
+  const project = v => (Seed.PROJECTS.includes(v) ? v : fail('请选择课程项目'))
+  const overlap = (a, b) => a.start < b.end && b.start < a.end
+
+  /** 推进时间：未成班的自动取消并全额退款，已结课的多退 */
+  function settle() {
+    for (const o of S.orders) {
+      if (o.status !== 'active') continue
+      const c = S.classes.find(x => x.id === o.classId)
+      const st = R.classStatus(c, now())
+      if (st === 'cancelled') {
+        c.cancelReason = R.cancelReason(c, now())
+        closeOrder(o, 'cancelled', o.paid, `拼班 ${c.id} 取消退款`)
+        returnCoupon(o)
+      } else if (st === 'finished') {
+        closeOrder(o, 'settled', R.settleRefund(c, o), `拼班 ${c.id} 结课多退`)
+      }
+    }
+    // 公开班级不足时补充，保证演示始终有班可拼
+    if (S.classes.filter(c => R.classStatus(c, now()) === 'recruiting' && !c.members.some(m => m.orderId)).length < 2) {
+      S.classes.push(...Seed.openClasses(now(), S.seq + 1))
+      S.seq += 10
+    }
+  }
+  function closeOrder(o, status, refund, label) {
+    o.status = status; o.refund = refund; o.lock = 0
+    money(refund, label)
+  }
+  const returnCoupon = o => { if (o.couponId) { const c = S.coupons.find(x => x.id === o.couponId); if (c) c.status = 'claimed' } }
+
+  const coachBrief = id => {
+    const c = Seed.COACHES.find(x => x.id === id)
+    return c ? { id: c.id, name: c.name, sex: c.sex } : null
+  }
+  function viewClass(c) {
+    const t = now()
+    const size = R.sizeOf(c.size)
+    const venue = Seed.VENUES.find(v => v.id === c.venueId)
+    const status = R.classStatus(c, t)
+    const mine = S.user && S.orders.find(o => o.classId === c.id)
+    return {
+      id: c.id, project: c.project, ages: c.ages, size: c.size, sizeName: size.name, min: size.min, max: size.max,
+      start: c.start, end: c.end, closeAt: R.closeAt(c), status, cancelReason: R.cancelReason(c, t),
+      joined: c.members.length, left: Math.max(0, size.max - c.members.length),
+      members: c.members.map(({ name, sex }) => ({ name, sex })),
+      venue: { ...venue, distance: R.distance(S.place, venue) },
+      coach: coachBrief(c.coachId), coachAccepted: !!c.accepted,
+      prepay: R.prepayPrice(c.size), current: R.unitPrice(Math.max(size.min, c.members.length)), best: R.unitPrice(size.max),
+      order: mine && { ...mine, students: S.students.filter(s => mine.studentIds.includes(s.id)).map(s => s.nick), cancel: mine.status === 'active' ? R.cancelQuote(c, mine.paid, t) : { ok: false } },
+    }
+  }
+  const coachView = c => {
+    const rev = S.reviews.filter(r => r.coachId === c.id)
+    const taught = !!S.user && S.orders.some(o => o.status === 'settled' && S.classes.find(x => x.id === o.classId).coachId === c.id)
+    return { ...c, reviews: rev, followed: S.follows.includes(c.id), recommended: S.recommends.includes(c.id), taught }
+  }
+  const bannedCoach = id => S.reviews.filter(r => r.coachId === id && r.stars <= R.RULES.badReviewStars).length >= R.RULES.badReviewLimit
+
+  /** 教练在某时段是否可约 */
+  function coachFree(id, start, ignoreClass) {
+    const slot = { start, end: start + R.RULES.lessonMinutes * 60e3 }
+    if (id === 1 && S.coachSide.closed.includes(R.ymd(start))) return false
+    return !S.classes.some(c => c.coachId === id && c.id !== ignoreClass && !c.cancelReason && overlap(c, slot))
+  }
+
+  function checkStudents(ids, ages, slot) {
+    const list = [...new Set((ids || []).map(Number))].map(id => find(S.students, id, '学员'))
+    if (!list.length) fail('请选择上课学员')
+    for (const s of list) {
+      const age = R.ageOf(s.birthday, slot.start)
+      if (age < ages[0] || age > ages[1]) fail(`${s.nick} 上课时 ${age} 岁，不在该班 ${ages.join('-')} 岁范围内`)
+      const busy = S.orders.some(o => o.status === 'active' && o.studentIds.includes(s.id) && overlap(S.classes.find(c => c.id === o.classId), slot))
+      if (busy) fail(`${s.nick} 在该时段已有其他课程`)
+    }
+    return list
+  }
+
+  /** 校验拼班请求并报价；create/join 共用，下单时会重新执行 */
+  function quote(q) {
+    let cls
+    if (q.classId) {
+      cls = find(S.classes, q.classId, '拼班')
+      if (R.classStatus(cls, now()) !== 'recruiting') fail('该班已停止拼班')
+      if (S.orders.some(o => o.classId === cls.id && o.status === 'active')) fail('您已加入该班')
+    } else {
+      const start = R.at(q.date, q.time)
+      if (!(start > 0)) fail('请选择开课时间')
+      if (start < now() + R.RULES.leadHours * R.HOUR) fail(`开课时间至少需提前 ${R.RULES.leadHours} 小时`)
+      if (start > R.addDays(now(), 14)) fail('只能预约未来两周内的时间')
+      const h = new Date(start).getHours()
+      if (h < 7 || h > 20) fail('开课时间需在 07:00-20:50 之间')
+      if (!R.sizeOf(q.size)) fail('请选择上课人数')
+      if (!Seed.AGES.some(a => String(a) === String(q.ages))) fail('请选择学生年龄')
+      const coachId = q.coachId ? find(Seed.COACHES, q.coachId, '教练').id : null
+      if (coachId && !coachFree(coachId, start)) fail('该教练此时段已被预约，请更换时间或教练')
+      cls = {
+        project: project(q.project), ages: q.ages, size: q.size, venueId: find(Seed.VENUES, q.venueId, '开课地点').id,
+        coachId, accepted: false, start, end: start + R.RULES.lessonMinutes * 60e3, members: [], cancelReason: '',
+      }
+    }
+    const students = checkStudents(q.studentIds, cls.ages, cls)
+    const size = R.sizeOf(cls.size)
+    if (cls.members.length + students.length > size.max) fail(`该班仅剩 ${size.max - cls.members.length} 个名额`)
+    const prepay = R.prepayPrice(cls.size)
+    const total = prepay * students.length
+    let discount = 0
+    if (q.couponId) {
+      const c = find(S.coupons, q.couponId, '优惠券')
+      if (c.status !== 'claimed' || c.until < R.ymd(now())) fail('优惠券不可用')
+      discount = Math.min(c.amount, total)
+    }
+    const pay = total - discount
+    const lock = q.fixed ? R.fixedLock(prepay, students.length) : 0
+    return { cls, students, prepay, total, discount, pay, lock, need: pay + lock, available: available() }
+  }
+
+  const H = {
+    async session() { return { user: S.user, place: S.place, balance: S.balance, locked: locked(), available: available(), points: S.points } },
+    async login({ type, account, password, profile }) {
+      if (type === 'coach') {
+        if (account !== '13800000000' || password !== '123456') fail('账号或密码错误')
+        S.user = { id: 1, role: 'coach', coachId: 1, name: '小龙教练', phone: '138****0000' }
+      } else {
+        S.user = { id: 1188, role: 'user', name: (profile && profile.nickname) || '微信用户', avatar: (profile && profile.avatar) || '', phone: S.phone || '' }
+      }
+      return S.user
+    },
+    async logout() { S.user = null },
+    async setPlace(p) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) fail('位置信息有误')
+      S.place = { name: text(p.name, '位置', 40), city: p.city || '上海', lat: p.lat, lng: p.lng }
+      return S.place
+    },
+    async meta() { return { venues: Seed.VENUES.map(v => ({ ...v, distance: R.distance(S.place, v) })), regions: Seed.REGIONS, projects: Seed.PROJECTS, ages: Seed.AGES, sizes: R.RULES.sizes } },
+
+    async home() {
+      const next = S.user && S.orders.filter(o => o.status === 'active').map(o => viewClass(S.classes.find(c => c.id === o.classId)))
+        .filter(c => c.start > now()).sort((a, b) => a.start - b.start)[0]
+      return { next: next || null, coaches: Seed.COACHES.map(({ id, name, sex }) => ({ id, name, sex, followed: S.follows.includes(id) })), courses: Seed.COURSES }
+    },
+    async course({ id }) { return find(Seed.COURSES, id, '课程') },
+
+    async shared() {
+      if (!S.user || S.lastShareDay === R.ymd(now())) return { points: 0 }
+      S.lastShareDay = R.ymd(now())
+      addPoints(R.RULES.sharePoints, '每日分享')
+      return { points: R.RULES.sharePoints }
+    },
+  }
+  const canTake = (c, coachId) => !c.accepted && !c.declined && !c.cancelReason && c.start > now() &&
+    R.classStatus(c, now()) !== 'cancelled' && (!c.coachId || c.coachId === coachId)
+
+  /** 每次调用：读最新数据（兼容多标签页）→ 结算 → 执行 → 保存；抛错则不写入 */
+  return async (name, params) => {
+    if (!H[name]) fail('接口不存在: ' + name)
+    S = read()
+    settle()
+    save()
+    const out = await H[name](params || {})
+    save()
+    return out === undefined ? null : JSON.parse(JSON.stringify(out))
+  }
+}
