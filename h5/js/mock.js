@@ -173,6 +173,27 @@ export function createMock({ storage, clock = () => Date.now() }) {
     },
     async course({ id }) { return find(Seed.COURSES, id, '课程') },
 
+    async classes(q = {}) {
+      const kw = (q.kw || '').trim().toLowerCase()
+      return S.classes.filter(c => !c.cancelReason && c.start > now()).map(viewClass).filter(c =>
+        (!kw || [c.id, c.project, c.venue.name, c.venue.district, c.coach && c.coach.name].join(' ').toLowerCase().includes(kw)) &&
+        (!q.city || c.venue.city === q.city) && (!q.district || c.venue.district === q.district) &&
+        (!q.age || (c.ages[0] <= q.age && c.ages[1] >= q.age)) &&
+        (!q.project || c.project === q.project) && (!q.size || c.size === q.size) &&
+        (!q.date || R.ymd(c.start) === q.date) && (!q.left || c.left >= q.left) &&
+        (!q.coachId || (c.coach && c.coach.id === q.coachId)))
+        .sort((a, b) => (a.status === 'recruiting' ? 0 : 1) - (b.status === 'recruiting' ? 0 : 1) || a.start - b.start)
+    },
+    async classDetail({ id }) { return viewClass(find(S.classes, id, '拼班')) },
+
+    async coaches(q = {}) {
+      const kw = (q.kw || '').trim()
+      return Seed.COACHES.filter(c => !bannedCoach(c.id)).map(coachView).filter(c =>
+        (!kw || [c.name, c.school, ...c.tags].join(' ').includes(kw)) && (!q.followed || c.followed) &&
+        (!q.project || c.tags.includes(q.project)) && (!q.age || (c.ages[0] <= q.age && c.ages[1] >= q.age)))
+        .sort((a, b) => (q.sort === 'hours' ? b.hours - a.hours : b.score - a.score))
+    },
+
     async shared() {
       if (!S.user || S.lastShareDay === R.ymd(now())) return { points: 0 }
       S.lastShareDay = R.ymd(now())
