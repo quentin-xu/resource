@@ -96,6 +96,36 @@ async function joinPage({ query, paint }) {
   return page
 }
 
+/* ---------- 学员选择 ---------- */
+const studentList = (students, d) => html`<section class="card"><div class="line"><b>上课学员</b><span class="grow muted">最多 ${R.RULES.maxStudents} 名</span><a href="#/student/new">＋ 添加学员</a></div>
+${students.length ? students.map(s => html`<div class="stu"><label><input type="checkbox" name="stu" value="${s.id}" ${d.studentIds.includes(s.id) ? html`checked` : ''}>${s.nick}<span class="muted">${s.sex} · ${s.age}岁</span></label><a href="#/student/${s.id}">编辑</a><button data-act="delStudent" data-v="${s.id}">删除</button></div>`) : html`<p class="muted">还没有学员，请先添加。证件信息用于购买保险。</p>`}</section>`
+const studentActions = (students, d) => ({
+  async delStudent({ v }) {
+    const s = students.find(x => x.id === +v)
+    if (!await confirmBox('删除学员', `确定删除“${s.nick}”的信息吗？`, '删除')) return
+    await api('deleteStudent', { id: s.id })
+    if (d) d.studentIds = d.studentIds.filter(x => x !== s.id)
+    refresh()
+  },
+})
+const onStudent = (el, d, paint) => {
+  if (el.name !== 'stu') return
+  d.studentIds = el.checked ? [...d.studentIds, +el.value] : d.studentIds.filter(x => x !== +el.value)
+  paint()
+}
+const fixedField = (d, prepay) => html`<section class="card"><div class="field"><span>申请固定</span><div class="radios"><label><input type="radio" name="fixed" value="1" ${d.fixed ? html`checked` : ''}>是</label><label><input type="radio" name="fixed" value="" ${d.fixed ? '' : html`checked`}>否</label></div></div>
+<p class="muted">固定教练与时段，需余额足够支付 ${R.RULES.fixedLessons} 次课${prepay ? `（每人 ¥${prepay * R.RULES.fixedLessons}）` : ''}，可随时取消。</p></section>`
+
+/* ---------- 提交 ---------- */
+async function submit(q) {
+  if (!q.classId) {
+    for (const [k, t] of [['venueId', '开课地点'], ['project', '课程项目'], ['size', '上课人数'], ['ages', '学生年龄'], ['time', '开课时间']]) if (!q[k]) return toast('请选择' + t)
+  }
+  await api('quote', q)
+  order = q
+  go('/confirm')
+}
+
 /* ---------- 拼班详情 ---------- */
 async function detailPage({ params }) {
   const c = await api('classDetail', params)
@@ -118,8 +148,78 @@ async function detailPage({ params }) {
   }
 }
 
+/* ---------- 加入拼班（只能选学员与固定） ---------- */
+let joinDraft = { studentIds: [] }
+async function joinForm({ params, paint }) {
+  const [c, students] = await Promise.all([api('classDetail', params), api('students')])
+  if (joinDraft.classId !== c.id) joinDraft = { classId: c.id, studentIds: [], fixed: false }
+  return {
+    title: '加入拼班',
+    view: () => html`<section class="card"><div class="row"><span>开课地点</span><div>${c.venue.name}（${km(c.venue.distance)}）</div></div><div class="row"><span>课程项目</span><div>${c.project}</div></div><div class="row"><span>上课人数</span><div>${c.size}人，剩余 ${c.left} 位</div></div><div class="row"><span>学生年龄</span><div>${c.ages.join('-')}岁</div></div><div class="row"><span>开课时间</span><div>${R.span(c)}</div></div><div class="row"><span>教练</span><div>${c.coach ? c.coach.name : '由平台推荐'}</div></div></section>
+    ${fixedField(joinDraft, c.prepay)}${studentList(students, joinDraft)}`,
+    bar: () => html`<div class="sum"><small>预付 ${joinDraft.studentIds.length} 人</small><b>¥${c.prepay * joinDraft.studentIds.length}</b></div><button class="btn" data-act="ok">加入拼班</button>`,
+    change(el) { if (el.name === 'fixed') joinDraft.fixed = !!el.value; else onStudent(el, joinDraft, paint) },
+    actions: { ...studentActions(students, joinDraft), ok: () => submit({ ...joinDraft }) },
+  }
+}
+
+/* ---------- 确认订单 ---------- */
+async function confirmPage({ paint }) {
+  if (!order) { go('/book/join', true); return }
+  let [q, meta, coupons] = await Promise.all([api('quote', order), api('meta'), api('coupons')])
+  const c = order.classId ? await api('classDetail', { id: order.classId }) : null
+  const start = c ? c.start : R.at(order.date, order.time)
+  const venue = c ? c.venue : meta.venues.find(v => v.id === order.venueId)
+  const usable = coupons.filter(x => x.status === 'claimed' && x.until >= R.ymd(Date.now()))
+  let agreed = false
+  const project = c ? c.project : order.project
+  const short = () => q.need - q.available
+  return {
+    title: c ? '确认加入拼班' : '确认发起拼班',
+    view: () => html`<section class="card"><div class="cls-m">${art(project)}<div class="grow"><h3 style="font-size:16px;color:var(--ink)">${project}</h3><div>${venue.name}${c ? ` · 拼班号 ${c.id}` : ''}</div><div>${R.span({ start, end: start + R.RULES.lessonMinutes * 6e4 })}</div><div>${(c ? c.ages : order.ages).join('-')}岁 · ${c ? c.size : order.size}人</div><div>${(c ? c.coach && c.coach.name : order.coachName) || '由平台推荐教练'} · ${order.fixed ? '固定' : '不固定'}</div></div></div>${venue.fee ? html`<p class="red" style="font-size:13px;margin-top:8px">上课过程中若产生场地费，需家长平摊</p>` : ''}</section>
+    <section class="card"><h2>青少年运动责任保险</h2><p class="org">平台免费赠送，价值 ¥${R.RULES.insurance} × ${q.students.length}</p>${q.students.map(s => html`<div class="row"><span>被保险人</span><div>${s.nick}</div></div>`)}</section>
+    <section class="card"><div class="row"><span>预付课费</span><div>¥${q.prepay} × ${q.students.length}</div></div><button class="field" data-act="coupon"><span>优惠券</span><div class="val ${q.discount ? 'set' : ''}">${q.discount ? `-¥${q.discount}` : usable.length ? `${usable.length} 张可用` : '暂无可用'}</div>${icon('right')}</button>${q.lock ? html`<div class="row"><span>固定班锁定余额</span><div>¥${q.lock}</div></div>` : ''}<div class="row"><span>会员卡可用余额</span><div class="${short() > 0 ? 'red' : ''}">¥${q.available}</div></div></section>
+    <div class="note">预付费按班型最少人数收取，结课后按实际人数多退，退至会员卡余额。未成班全额退款。</div>
+    <div class="agree"><label><input type="checkbox" name="agree" ${agreed ? html`checked` : ''}>同意</label><a href="#/contract/service">《上门运动课合同》</a><a href="#/contract/safety">《安全与保险须知》</a></div>`,
+    bar: () => html`<div class="sum"><small>预付</small><b>¥${q.pay}</b></div>${short() > 0 ? html`<a class="btn" href="#/card?need=${short()}">余额不足，去充值</a>` : html`<button class="btn" data-act="pay">确认支付</button>`}`,
+    change(el) { if (el.name === 'agree') agreed = el.checked },
+    actions: {
+      async coupon() {
+        if (!usable.length) return toast('暂无可用优惠券')
+        const r = await pick('选择优惠券', [['', '不使用'], ...usable.map(x => [x.id, `${x.name} ¥${x.amount}`, `有效期至 ${x.until}`])], order.couponId || '')
+        if (r) { order.couponId = r.v || undefined; q = await api('quote', order); paint() }
+      },
+      async pay() {
+        if (!agreed) return toast('请先阅读并同意合同与须知')
+        const r = await api('placeOrder', order)
+        const created = !order.classId
+        order = null; draft = blank(); joinDraft = { studentIds: [] }
+        go('/class/' + r.classId, true)
+        toast(created ? '发起成功，快邀请小伙伴吧' : '加入成功')
+      },
+    },
+  }
+}
+
+/* ---------- 学员信息 ---------- */
+async function studentPage({ params }) {
+  const list = await api('students')
+  const s = params.id === 'new' ? {} : list.find(x => x.id === +params.id)
+  if (!s) throw Object.assign(new Error('学员不存在'), { code: 'NOT_FOUND' })
+  return {
+    title: s.id ? '编辑学生信息' : '添加学生信息',
+    view: () => html`<form id="f"><section class="card"><h2>学生信息（必填）</h2>${field('宝贝昵称', 'nick', s.nick, { ph: '请输入孩子昵称', max: 12 })}${radios('宝贝性别', 'sex', ['男', '女'], s.sex)}${field('宝贝出生日期', 'birthday', s.birthday, { type: 'date', maxDate: R.ymd(Date.now()) })}</section>
+    <section class="card"><h2>证件信息（必填）</h2>${field('宝贝姓名', 'realName', '', { ph: s.realName || '请输入姓名', max: 30 })}${radios('证件类型', 'certType', ['身份证', '护照', '台胞证'], s.certType || '身份证')}${field('证件号码', 'certNo', '', { ph: s.certNo || '请输入证件号码', max: 20 })}</section>
+    <div class="note">正式课用户的证件用于购买保险。${s.id ? '不修改证件请留空。' : ''}</div><button type="button" class="btn block" data-act="ok" data-submit>保存</button></form>`,
+    actions: { async ok() { const d = formData(document.getElementById('f')); await api('saveStudent', { ...d, id: s.id }); toast('已保存'); back() } },
+  }
+}
+
 export default {
   '/book': () => { go('/book/join', true) },
   '/book/join': joinPage,
   '/class/:id': detailPage,
+  '/join/:id': joinForm,
+  '/confirm': confirmPage,
+  '/student/:id': studentPage,
 }

@@ -159,6 +159,12 @@ export function createMock({ storage, clock = () => Date.now() }) {
       return S.user
     },
     async logout() { S.user = null },
+    async updateProfile({ name, phone }) {
+      const u = user()
+      if (name !== undefined) u.name = text(name, '昵称', 16)
+      if (phone !== undefined) { if (!R.validPhone(phone)) fail('请输入正确的手机号'); u.phone = S.phone = R.mask(phone) }
+      return u
+    },
     async setPlace(p) {
       if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) fail('位置信息有误')
       S.place = { name: text(p.name, '位置', 40), city: p.city || '上海', lat: p.lat, lng: p.lng }
@@ -185,6 +191,75 @@ export function createMock({ storage, clock = () => Date.now() }) {
         .sort((a, b) => (a.status === 'recruiting' ? 0 : 1) - (b.status === 'recruiting' ? 0 : 1) || a.start - b.start)
     },
     async classDetail({ id }) { return viewClass(find(S.classes, id, '拼班')) },
+    async quote(q) { user(); const r = quote(q); return { ...r, cls: undefined, students: r.students.map(s => ({ id: s.id, nick: s.nick })) } },
+    async placeOrder(q) {
+      user()
+      const r = quote(q)
+      if (r.need > r.available) fail(`可用余额不足，还差 ¥${r.need - r.available}`, 'INSUFFICIENT_BALANCE')
+      let cls = r.cls
+      const role = cls.id ? 'join' : 'create'
+      if (!cls.id) { cls = { ...cls, id: nextId(), createdAt: now() }; S.classes.push(cls) }
+      const orderId = nextId() + 1000
+      cls.members.push(...r.students.map(s => ({ name: s.nick, sex: s.sex, studentId: s.id, orderId })))
+      if (q.couponId) S.coupons.find(c => c.id === +q.couponId).status = 'used'
+      S.orders.push({ id: orderId, classId: cls.id, studentIds: r.students.map(s => s.id), prepay: r.prepay, couponId: q.couponId ? +q.couponId : null, discount: r.discount, paid: r.pay, refund: 0, role, fixed: !!q.fixed, lock: r.lock, status: 'active', reviewed: false, createdAt: now() })
+      money(-r.pay, `拼班 ${cls.id} 预付`)
+      return { orderId, classId: cls.id }
+    },
+    async cancelOrder({ id }) {
+      user()
+      const o = find(S.orders, id, '订单')
+      if (o.status !== 'active') fail('订单已结束')
+      const c = S.classes.find(x => x.id === o.classId)
+      const q = R.cancelQuote(c, o.paid, now())
+      if (!q.ok) fail(q.reason)
+      c.members = c.members.filter(m => m.orderId !== o.id)
+      closeOrder(o, 'cancelled', q.refund, `拼班 ${c.id} 取消退款`)
+      if (!q.penalty) returnCoupon(o)
+      // 还有其他学员时班级继续；截止后不足最少人数，由 classStatus 判为取消
+      if (!c.members.length) c.cancelReason = '用户取消'
+      return q
+    },
+    async setFixed({ id, fixed }) {
+      user()
+      const o = find(S.orders, id, '订单')
+      if (o.status === 'cancelled' || o.status === 'void') fail('订单已取消')
+      if (fixed && !o.fixed) {
+        const lock = R.fixedLock(o.prepay, o.studentIds.length)
+        if (lock > available()) fail(`固定班需锁定 ¥${lock}，可用余额不足`, 'INSUFFICIENT_BALANCE')
+        o.lock = lock
+      }
+      if (!fixed) o.lock = 0
+      o.fixed = !!fixed
+    },
+
+    async students() { user(); return S.students.map(s => ({ ...s, age: R.ageOf(s.birthday, now()) })) },
+    async saveStudent(d) {
+      user()
+      const old = d.id ? find(S.students, d.id, '学员') : null
+      if (!old && S.students.length >= R.RULES.maxStudents) fail(`最多添加 ${R.RULES.maxStudents} 名学员`)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d.birthday || '') || d.birthday > R.ymd(now())) fail('请选择正确的出生日期')
+      if (!['男', '女'].includes(d.sex)) fail('请选择宝贝性别')
+      const next = { nick: text(d.nick, '宝贝昵称', 12), sex: d.sex, birthday: d.birthday }
+      // 编辑时证件留空表示不修改
+      if (!old || d.certNo || d.realName) {
+        const realName = text(d.realName, '宝贝姓名', 30)
+        if (!['身份证', '护照', '台胞证'].includes(d.certType)) fail('请选择证件类型')
+        if (!R.validCert(d.certType, d.certNo || '')) fail('证件号码格式不正确')
+        if (d.certType === '身份证' && d.certNo.slice(6, 14) !== d.birthday.replace(/-/g, '')) fail('出生日期与身份证不一致')
+        Object.assign(next, { realName, certType: d.certType, certNo: d.certNo })
+      }
+      if (old) return Object.assign(old, next)
+      const s = { id: nextId(), ...next }
+      S.students.push(s)
+      return s
+    },
+    async deleteStudent({ id }) {
+      user()
+      const s = find(S.students, id, '学员')
+      if (S.orders.some(o => o.status === 'active' && o.studentIds.includes(s.id))) fail(`${s.nick} 还有未完成的课程，暂不能删除`)
+      S.students = S.students.filter(x => x !== s)
+    },
 
     async coaches(q = {}) {
       const kw = (q.kw || '').trim()
@@ -194,6 +269,13 @@ export function createMock({ storage, clock = () => Date.now() }) {
         .sort((a, b) => (q.sort === 'hours' ? b.hours - a.hours : b.score - a.score))
     },
 
+    async wallet() { user(); return { balance: S.balance, locked: locked(), available: available(), ledger: S.ledger } },
+    async recharge({ amount }) {
+      user()
+      if (!Number.isInteger(amount) || amount < 1 || amount > 10000) fail('充值金额需为 1-10000 的整数')
+      money(amount, '会员卡充值（演示）')
+    },
+    async coupons() { return S.coupons.map(c => ({ ...c, status: S.user ? c.status : 'new' })) },
     async shared() {
       if (!S.user || S.lastShareDay === R.ymd(now())) return { points: 0 }
       S.lastShareDay = R.ymd(now())

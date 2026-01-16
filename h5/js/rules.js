@@ -80,6 +80,25 @@ export function ageOf(birthday, now) {
   return age
 }
 
+export function validIdCard(id) {
+  if (!/^\d{17}[\dXx]$/.test(id)) return false
+  const [y, m, d] = [+id.slice(6, 10), +id.slice(10, 12), +id.slice(12, 14)]
+  const t = new Date(y, m - 1, d)
+  if (t.getFullYear() !== y || t.getMonth() !== m - 1 || t.getDate() !== d) return false
+  const w = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+  const sum = w.reduce((s, k, i) => s + k * id[i], 0)
+  return '10X98765432'[sum % 11] === id[17].toUpperCase()
+}
+
+export function validCert(type, no) {
+  if (type === '身份证') return validIdCard(no)
+  if (type === '台胞证') return /^\d{8}(\d{2})?$/.test(no)
+  return /^[A-Za-z0-9]{5,15}$/.test(no)
+}
+
+export const validPhone = s => /^1[3-9]\d{9}$/.test(s)
+export const mask = s => (s.length > 7 ? s.slice(0, 3) + '*'.repeat(s.length - 7) + s.slice(-4) : s.slice(0, 1) + '****')
+
 /** 两点距离（米） */
 export function distance(a, b) {
   const r = Math.PI / 180

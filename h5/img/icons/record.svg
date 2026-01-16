@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" width="108" height="108" viewBox="0 0 108 108">
+<defs>
+<clipPath id="clip_1">
+<path transform="matrix(1,0,0,-1,0,108)" d="M0 0H108V108H0Z"/>
+</clipPath>
+<clipPath id="clip_2">
+<path transform="matrix(1,0,0,-1,0,108)" d="M16.2 4.32H91.8V103.68H16.2Z"/>
+</clipPath>
+<clipPath id="clip_3">
+<path transform="matrix(1,0,0,-1,0,108)" d="M24.84 95.04H83.16C87.93174 95.04 91.8 91.17174 91.8 86.4V12.96C91.8 8.18826 87.93174 4.32 83.16 4.32H24.84C20.06826 4.32 16.2 8.18826 16.2 12.96V86.4C16.2 91.17174 20.06826 95.04 24.84 95.04Z"/>
+</clipPath>
+<clipPath id="clip_4">
+<path transform="matrix(1,0,0,-1,0,108)" d="M0 0H108V108H0Z"/>
+</clipPath>
+<clipPath id="clip_5">
+<path transform="matrix(1,0,0,-1,0,108)" d="M42.74957 96.12V89.64C42.74957 85.46473 39.36484 82.08 35.18957 82.08 31.01429 82.08 27.62957 85.46473 27.62957 89.64V96.12C27.62957 100.2953 31.01429 103.68 35.18957 103.68 39.36484 103.68 42.74957 100.2953 42.74957 96.12Z"/>
+</clipPath>
+<clipPath id="clip_6">
+<path transform="matrix(1,0,0,-1,0,108)" d="M0 0H108V108H0Z"/>
+</clipPath>
+<clipPath id="clip_7">
+<path transform="matrix(1,0,0,-1,0,108)" d="M79.46957 96.12V89.64C79.46957 85.46473 76.08484 82.08 71.90957 82.08 67.73429 82.08 64.34957 85.46473 64.34957 89.64V96.12C64.34957 100.2953 67.73429 103.68 71.90957 103.68 76.08484 103.68 79.46957 100.2953 79.46957 96.12Z"/>
+</clipPath>
+<clipPath id="clip_8">
+<path transform="matrix(1,0,0,-1,0,108)" d="M0 0H108V108H0Z"/>
+</clipPath>
+<clipPath id="clip_9">
+<path transform="matrix(1,0,0,-1,0,108)" d="M0 0H108V108H0Z"/>
+</clipPath>
+</defs>
+<g>
+<g clip-path="url(#clip_1)">
+<g>
+<g clip-path="url(#clip_2)">
+<g clip-path="url(#clip_3)">
+<g clip-path="url(#clip_4)">
+<path transform="matrix(1,0,0,-1,0,108)" d="M15.2 3.32H92.799999V96.04H15.2Z" fill="#818df8" fill-opacity=".9"/>
+</g>
+</g>
+<g clip-path="url(#clip_5)">
+<g clip-path="url(#clip_6)">
+<g style="mix-blend-mode:multiply">
+<path transform="matrix(1,0,0,-1,0,108)" d="M26.62957 81.08H43.749574V104.68H26.62957Z" fill="#818df8" fill-opacity=".55"/>
+</g>
+</g>
+</g>
+<g clip-path="url(#clip_7)">
+<g clip-path="url(#clip_8)">
+<g style="mix-blend-mode:multiply">
+<path transform="matrix(1,0,0,-1,0,108)" d="M63.34957 81.08H80.469577V104.68H63.34957Z" fill="#818df8" fill-opacity=".55"/>
+</g>
+</g>
+</g>
+<g clip-path="url(#clip_9)">
+<path transform="matrix(1,0,0,1,37,50)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="#6773f5" d="M0 9 13.90244 22 38 0"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</svg>
