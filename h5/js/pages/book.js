@@ -66,7 +66,8 @@ async function joinPage({ query, paint }) {
       if (el.id !== 'kw') return
       filter.kw = el.value
       clearTimeout(timer)
-      timer = setTimeout(reload, 250)
+      // 只更新结果区，保持输入法焦点
+      timer = setTimeout(async () => { list = await api('classes', filter); const r = document.getElementById('results'); if (r) r.innerHTML = results().s }, 250)
     },
     actions: {
       place: changePlace,
