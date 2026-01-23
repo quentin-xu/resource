@@ -12,7 +12,7 @@ export const RULES = {
   baseCount: 4,
   stepPrice: 5, // 每多 1 人，每人便宜的金额
   minPrice: 90,
-  closeHours: 6, // 上课前几小时截止拼班
+  closeHours: 3, // 上课前几小时截止拼班
   cancelHours: 2, // 上课前几小时起不可取消
   lateCancelRate: 0.2, // 截止拼班后、不可取消前，取消的违约金比例
   nearHours: 24, // 选择的时间距现在不足该值时，弹出温馨提示
