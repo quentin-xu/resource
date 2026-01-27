@@ -4,7 +4,7 @@ import { html, icon, art, avatar, cd, km, seg, empty, sheet, pick, confirmBox, t
 import { topBar, changePlace, share, classShare, classCard, myStatus, moneyLine, openMap, STATUS } from '../parts.js'
 import * as R from '../rules.js'
 
-const TABS = [['join', '加入拼班']]
+const TABS = [['join', '加入拼班'], ['create', '发起拼班']]
 const tabs = cur => html`<div class="tabs">${TABS.map(([k, t]) => html`<a href="#/book/${k}" class="${k === cur ? 'on' : ''}">${t}</a>`)}</div>`
 
 /* ---------- 跨页保留的草稿（去添加学员再回来时不丢失） ---------- */
@@ -91,7 +91,7 @@ async function joinPage({ query, paint }) {
     },
   }
   function results() {
-    if (!list.length) return empty('没有符合条件的班级', html`<button class="btn ghost" data-act="reset">清除筛选</button>`)
+    if (!list.length) return empty('没有符合条件的班级', html`<button class="btn ghost" data-act="reset">清除筛选</button> <a class="btn" href="#/book/create">发起拼班</a>`)
     return html`${list.map(c => classCard(c, c.order && c.order.status === 'active' ? html`<a class="btn sm ghost" href="#/class/${c.id}">已加入</a>` : c.status === 'recruiting' ? html`<a class="lk" href="#/class/${c.id}">详情</a><a class="btn sm" href="#/join/${c.id}">加入拼班</a>` : html`<button class="btn sm" disabled>结束拼班</button>`))}<p class="muted" style="text-align:center;padding:12px">没有更多了</p>`
   }
   return page
@@ -117,7 +117,75 @@ const onStudent = (el, d, paint) => {
 const fixedField = (d, prepay) => html`<section class="card"><div class="field"><span>申请固定</span><div class="radios"><label><input type="radio" name="fixed" value="1" ${d.fixed ? html`checked` : ''}>是</label><label><input type="radio" name="fixed" value="" ${d.fixed ? '' : html`checked`}>否</label></div></div>
 <p class="muted">固定教练与时段，需余额足够支付 ${R.RULES.fixedLessons} 次课${prepay ? `（每人 ¥${prepay * R.RULES.fixedLessons}）` : ''}，可随时取消。</p></section>`
 
-/* ---------- 提交 ---------- */
+/* ---------- 发起拼班 ---------- */
+async function slotSheet() {
+  let date = draft.date || R.ymd(R.addDays(Date.now(), 1))
+  let hour = draft.time ? draft.time.slice(0, 2) : ''
+  let slots = await api('coachSlots', { id: draft.coachId, date })
+  const free = h => Object.keys(slots).some(t => t.startsWith(h) && slots[t])
+  const hours = Array.from({ length: 14 }, (_, i) => String(i + 7).padStart(2, '0'))
+  const r = await sheet(draft.coachId ? `${draft.coachName}的上门时间` : '平台推荐教练上门时间', () => html`<div class="scroll days" data-keep>${Array.from({ length: 14 }, (_, i) => { const t = R.addDays(Date.now(), i); const d = R.ymd(t); return html`<button data-act="date" data-v="${d}" class="${d === date ? 'on' : ''}">${i ? R.weekday(t) : '今天'}<br>${d.slice(5)}</button>` })}</div>
+  <div class="grid">${hours.map(h => html`<button class="chip ${h === hour ? 'on' : ''}" data-act="hour" data-v="${h}" ${free(h) ? '' : html`disabled`}>${h}:00</button>`)}</div>
+  ${hour && free(hour) ? html`<p class="muted" style="padding:0 14px 6px">选择开始时间</p><div class="grid">${Object.keys(slots).filter(t => t.startsWith(hour)).map(t => html`<button class="chip" data-act="time" data-v="${t}" ${slots[t] ? '' : html`disabled`}>${t}</button>`)}</div>` : html`<p class="muted" style="padding:0 14px 20px">请选择时段，灰色表示不可约</p>`}`, {
+    async date({ v, paint }) { date = v; hour = ''; slots = await api('coachSlots', { id: draft.coachId, date }); paint() },
+    hour({ v, paint }) { hour = v; paint() },
+    time({ v, close }) { close({ date, time: v }) },
+  })
+  if (!r) return
+  if (R.at(r.date, r.time) - Date.now() < R.RULES.nearHours * R.HOUR) {
+    await confirmBox('温馨提示', `您选择的上门时间为 ${R.md(R.at(r.date, r.time))} ${r.time}，距离现在已经很近。上课前 ${R.RULES.closeHours} 小时内取消将扣除违约金，上课前 ${R.RULES.cancelHours} 小时内不可取消。预付费按班型最少人数计算，结课后按实际人数多退。`, '我知道了', '')
+  }
+  Object.assign(draft, r)
+}
+
+async function createPage({ query, paint }) {
+  if (query.project) draft.project = query.project
+  if (query.coach) { draft.coachId = +query.coach; draft.coachName = query.name; if (query.date) draft.date = query.date }
+  const [top, meta, session] = await Promise.all([topBar(), api('meta'), api('session')])
+  const students = session.user ? await api('students') : []
+  draft.studentIds = draft.studentIds.filter(id => students.some(s => s.id === id))
+  const val = (v, ph) => html`<div class="val ${v ? 'set' : ''}">${v || ph}</div>${icon('right')}`
+  const f = (act, label, v, ph) => html`<button class="field" data-act="${act}"><span>${label}</span>${val(v, ph)}</button>`
+  const set = (title, key, options) => async () => { const r = await pick(title, options, draft[key]); if (r) { draft[key] = r.v; paint() } }
+  return {
+    tab: '约课', title: '发起拼班',
+    view: () => {
+      const venue = meta.venues.find(v => v.id === draft.venueId)
+      const size = R.sizeOf(draft.size)
+      return html`${top}${tabs('create')}<section class="card">
+      ${f('venue', '开课地点', venue && `${venue.name}（${km(venue.distance)}）`, '选择开课地点')}
+      ${f('project', '课程项目', draft.project, '选择课程项目')}
+      ${f('size', '上课人数', size && `${size.id}人 ${size.name}`, '选择团课人数')}
+      ${f('ages', '学生年龄', draft.ages && `${draft.ages.join('-')}岁`, '选择适合年龄')}
+      ${f('coach', '教练', draft.coachId ? draft.coachName : '由系统推荐', '')}
+      ${f('slot', '开课时间', draft.time && `${draft.date} ${R.weekday(R.at(draft.date, draft.time))} ${draft.time}`, '选择开课时间')}</section>
+      ${fixedField(draft, size && R.prepayPrice(size.id))}
+      ${session.user ? studentList(students, draft) : html`<div class="note">登录后可选择上课学员</div>`}
+      <button class="btn block" data-act="submit">发起拼班</button>`
+    },
+    change(el) { if (el.name === 'fixed') draft.fixed = !!el.value; else onStudent(el, draft, paint) },
+    actions: {
+      place: changePlace, ...studentActions(students, draft),
+      venue: set('开课地点', 'venueId', meta.venues.map(v => [v.id, v.name, `${v.district} · ${km(v.distance)} · ${v.fee ? '场地费约¥' + v.fee : '免费'}`])),
+      project: set('课程项目', 'project', meta.projects.map(p => [p, p])),
+      size: set('上课人数', 'size', meta.sizes.map(s => [s.id, `${s.id}人 ${s.name}`, `预付 ¥${R.prepayPrice(s.id)}/人`])),
+      ages: set('学生年龄', 'ages', meta.ages.map(a => [a, `${a.join('-')}岁`])),
+      async slot() { await slotSheet(); paint() },
+      coach: async () => { await coachSheet(); paint() },
+      submit: () => submit({ ...draft }),
+    },
+  }
+}
+async function coachSheet() {
+  const list = await api('coaches', { project: draft.project || undefined })
+  const r = await sheet('请选择教练', () => html`<div class="opts"><button data-act="ok" data-v="-1"><span>由平台推荐</span><small>按时间与距离匹配</small></button>${list.map((c, i) => html`<button data-act="ok" data-v="${i}" class="${c.id === draft.coachId ? 'on' : ''}">${avatar(c.name)}<span style="flex:1">${c.name}<br><small>${c.age}岁 · ${c.school} · 累计服务 ${c.hours} 课时</small></span><small>${c.score.toFixed(1)}分</small></button>`)}</div>`, { ok: ({ v, close }) => close({ c: list[+v] }) })
+  if (!r) return
+  draft.coachId = r.c ? r.c.id : null
+  draft.coachName = r.c ? r.c.name : ''
+  if (draft.time && draft.coachId && !(await api('coachSlots', { id: draft.coachId, date: draft.date }))[draft.time]) {
+    draft.time = ''; toast('该教练此时段不可约，请重新选择时间')
+  }
+}
 async function submit(q) {
   if (!q.classId) {
     for (const [k, t] of [['venueId', '开课地点'], ['project', '课程项目'], ['size', '上课人数'], ['ages', '学生年龄'], ['time', '开课时间']]) if (!q[k]) return toast('请选择' + t)
@@ -219,6 +287,7 @@ async function studentPage({ params }) {
 export default {
   '/book': () => { go('/book/join', true) },
   '/book/join': joinPage,
+  '/book/create': createPage,
   '/class/:id': detailPage,
   '/join/:id': joinForm,
   '/confirm': confirmPage,

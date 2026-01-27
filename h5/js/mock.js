@@ -268,6 +268,15 @@ export function createMock({ storage, clock = () => Date.now() }) {
         (!q.project || c.tags.includes(q.project)) && (!q.age || (c.ages[0] <= q.age && c.ages[1] >= q.age)))
         .sort((a, b) => (q.sort === 'hours' ? b.hours - a.hours : b.score - a.score))
     },
+    async coachSlots({ id, date }) {
+      const out = {}
+      for (let h = 7; h <= 20; h++) for (let m = 0; m < 60; m += 10) {
+        const time = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+        const t = R.at(date, time)
+        out[time] = t >= now() + R.RULES.leadHours * R.HOUR && (!id || coachFree(+id, t))
+      }
+      return out
+    },
 
     async wallet() { user(); return { balance: S.balance, locked: locked(), available: available(), ledger: S.ledger } },
     async recharge({ amount }) {
