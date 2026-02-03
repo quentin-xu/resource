@@ -191,6 +191,10 @@ export function createMock({ storage, clock = () => Date.now() }) {
         .sort((a, b) => (a.status === 'recruiting' ? 0 : 1) - (b.status === 'recruiting' ? 0 : 1) || a.start - b.start)
     },
     async classDetail({ id }) { return viewClass(find(S.classes, id, '拼班')) },
+    async myClasses() {
+      user()
+      return S.orders.map(o => viewClass(S.classes.find(c => c.id === o.classId))).sort((a, b) => b.start - a.start)
+    },
     async quote(q) { user(); const r = quote(q); return { ...r, cls: undefined, students: r.students.map(s => ({ id: s.id, nick: s.nick })) } },
     async placeOrder(q) {
       user()
@@ -284,6 +288,7 @@ export function createMock({ storage, clock = () => Date.now() }) {
       if (!Number.isInteger(amount) || amount < 1 || amount > 10000) fail('充值金额需为 1-10000 的整数')
       money(amount, '会员卡充值（演示）')
     },
+    async orders() { user(); return S.orders.map(o => ({ ...o, project: S.classes.find(c => c.id === o.classId).project })).sort((a, b) => b.createdAt - a.createdAt) },
     async coupons() { return S.coupons.map(c => ({ ...c, status: S.user ? c.status : 'new' })) },
     async shared() {
       if (!S.user || S.lastShareDay === R.ymd(now())) return { points: 0 }

@@ -48,8 +48,8 @@ async function minePage() {
     tab: '我的', nav: true, title: '我的',
     view: () => html`<a class="media" href="#${u ? '/profile' : '/login'}">${avatar(u ? u.name : '我', 'lg', u ? u.avatar : '')}<div class="grow" style="justify-content:center"><h3>${u ? u.name : '微信用户 / 登录'} ${u && u.role === 'user' ? html`<small class="grn">lv1</small>` : ''}</h3><span class="muted">${u ? '编辑资料' : '点击登录'} ›</span></div></a>
     ${u && u.role === 'coach' ? html`<div class="list">${link('bio', html`<b>教练工作台</b>`, '/work')}</div>` : ''}
-    <div class="list">${link('students', '学员管理', '/students')}</div>
-    <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}</div>
+    <div class="list">${link('record', '我的班课记录', '/book/mine')}${link('schedule', '我的课程表', '/book/history')}${link('students', '学员管理', '/students')}</div>
+    <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}${link('orders', '我的支付订单', '/orders')}</div>
     <div class="list">${link('contract', '服务合同', '/contract/service')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button></div>
     ${isDemo ? html`<p class="muted" style="text-align:center">演示环境 · 数据仅保存在本机</p>` : ''}`,
     actions: { service: contactSheet },
@@ -99,6 +99,11 @@ export default {
         async pay() { await api('recharge', { amount }); toast('充值成功'); if (query.need) back(); else refresh() },
       },
     }
+  },
+  '/orders': async () => {
+    const l = await api('orders')
+    const S = { active: '进行中', settled: '已完成', cancelled: '已取消', void: '已取消' }
+    return { title: '我的支付订单', view: () => (l.length ? l.map(o => html`<a class="card" style="display:block" href="#/class/${o.classId}"><div class="line"><b>${o.project}</b><span class="grow muted">订单 ${o.id}</span><span class="org">${S[o.status]}</span></div><div class="row"><span>下单时间</span><div>${R.ymd(o.createdAt)} ${R.hm(o.createdAt)}</div></div><div class="row"><span>预付 ¥${o.paid}</span><div>${o.discount ? `优惠 ¥${o.discount} · ` : ''}${o.status === 'active' ? '待结算' : `实付 ¥${o.paid - o.refund} · 退 ¥${o.refund}`}</div></div></a>`) : empty('暂无订单')) }
   },
   '/contract/:type': async ({ params }) => {
     const d = DOCS[params.type] || DOCS.service

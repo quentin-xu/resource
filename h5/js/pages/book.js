@@ -4,7 +4,7 @@ import { html, icon, art, avatar, cd, km, seg, empty, sheet, pick, confirmBox, t
 import { topBar, changePlace, share, classShare, classCard, myStatus, moneyLine, openMap, STATUS } from '../parts.js'
 import * as R from '../rules.js'
 
-const TABS = [['join', '加入拼班'], ['create', '发起拼班']]
+const TABS = [['join', '加入拼班'], ['create', '发起拼班'], ['mine', '我的拼班'], ['history', '历史记录']]
 const tabs = cur => html`<div class="tabs">${TABS.map(([k, t]) => html`<a href="#/book/${k}" class="${k === cur ? 'on' : ''}">${t}</a>`)}</div>`
 
 /* ---------- 跨页保留的草稿（去添加学员再回来时不丢失） ---------- */
@@ -195,6 +195,35 @@ async function submit(q) {
   go('/confirm')
 }
 
+/* ---------- 我的拼班 / 历史记录 ---------- */
+async function minePage({ paint }) {
+  const [top, all] = await Promise.all([topBar(), api('myClasses')])
+  const live = all.filter(c => ['recruiting', 'waiting', 'ongoing'].includes(myStatus(c))).reverse()
+  let cur = 'all'
+  const f = { all: () => true, create: c => c.order.role === 'create', join: c => c.order.role === 'join', fixed: c => c.order.fixed }
+  return {
+    tab: '约课', title: '我的拼班',
+    view: () => { const l = live.filter(f[cur]); return html`${top}${tabs('mine')}${seg([['all', '全部'], ['create', '我的发起'], ['join', '我的加入'], ['fixed', '我的固定']], cur, 'seg')}${l.length ? l.map(c => classCard(c, mineButtons(c))) : empty('暂无进行中的拼班', html`<a class="btn" href="#/book/join">去拼班</a>`)}` },
+    actions: { ...mineActions(id => all.find(c => c.id === +id)), seg: ({ v }) => { cur = v; paint() } },
+  }
+}
+async function historyPage({ paint, query }) {
+  const [top, all] = await Promise.all([topBar(), api('myClasses')])
+  let cur = query.s || 'cal'
+  let day = R.ymd(Date.now())
+  let month = day.slice(0, 7)
+  return {
+    tab: '约课', title: '历史记录',
+    view: () => {
+      const l = all.filter(c => (cur === 'cal' ? R.ymd(c.start) === day : myStatus(c) === cur))
+      return html`${top}${tabs('history')}${seg([['cal', '日程表'], ['recruiting', '拼班中'], ['waiting', '待上课'], ['finished', '已结课'], ['cancelled', '已取消']], cur, 'seg')}
+      ${cur === 'cal' ? html`${calendar({ month, selected: day, marks: new Set(all.map(c => R.ymd(c.start))) })}<p class="sec">${day}<small>${l.length ? `${l.length} 节课` : '当日没有任何安排'}</small></p>` : ''}
+      ${l.length ? l.map(c => classCard(c, mineButtons(c))) : cur === 'cal' ? '' : empty('暂无记录')}`
+    },
+    actions: { ...mineActions(id => all.find(c => c.id === +id)), seg: ({ v }) => { cur = v; paint() }, day: ({ v }) => { day = v; paint() }, month: ({ v }) => { month = shiftMonth(month, +v); paint() } },
+  }
+}
+
 /* ---------- 拼班详情 ---------- */
 async function detailPage({ params }) {
   const c = await api('classDetail', params)
@@ -288,6 +317,8 @@ export default {
   '/book': () => { go('/book/join', true) },
   '/book/join': joinPage,
   '/book/create': createPage,
+  '/book/mine': minePage,
+  '/book/history': historyPage,
   '/class/:id': detailPage,
   '/join/:id': joinForm,
   '/confirm': confirmPage,
