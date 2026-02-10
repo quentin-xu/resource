@@ -296,6 +296,8 @@ export function createMock({ storage, clock = () => Date.now() }) {
       addPoints(R.RULES.sharePoints, '每日分享')
       return { points: R.RULES.sharePoints }
     },
+    async feedback({ text: t }) { user(); S.feedback.unshift({ id: nextId(), t: now(), type: '意见反馈', text: text(t, '反馈内容', 500), status: '处理中' }) },
+    async feedbacks() { user(); return S.feedback },
   }
   const canTake = (c, coachId) => !c.accepted && !c.declined && !c.cancelReason && c.start > now() &&
     R.classStatus(c, now()) !== 'cancelled' && (!c.coachId || c.coachId === coachId)

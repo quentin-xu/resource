@@ -50,7 +50,7 @@ async function minePage() {
     ${u && u.role === 'coach' ? html`<div class="list">${link('bio', html`<b>教练工作台</b>`, '/work')}</div>` : ''}
     <div class="list">${link('record', '我的班课记录', '/book/mine')}${link('schedule', '我的课程表', '/book/history')}${link('students', '学员管理', '/students')}</div>
     <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}${link('orders', '我的支付订单', '/orders')}</div>
-    <div class="list">${link('contract', '服务合同', '/contract/service')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button></div>
+    <div class="list">${link('contract', '服务合同', '/contract/service')}${link('feedback', '用户反馈', '/feedback')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button></div>
     ${isDemo ? html`<p class="muted" style="text-align:center">演示环境 · 数据仅保存在本机</p>` : ''}`,
     actions: { service: contactSheet },
   }
@@ -104,6 +104,14 @@ export default {
     const l = await api('orders')
     const S = { active: '进行中', settled: '已完成', cancelled: '已取消', void: '已取消' }
     return { title: '我的支付订单', view: () => (l.length ? l.map(o => html`<a class="card" style="display:block" href="#/class/${o.classId}"><div class="line"><b>${o.project}</b><span class="grow muted">订单 ${o.id}</span><span class="org">${S[o.status]}</span></div><div class="row"><span>下单时间</span><div>${R.ymd(o.createdAt)} ${R.hm(o.createdAt)}</div></div><div class="row"><span>预付 ¥${o.paid}</span><div>${o.discount ? `优惠 ¥${o.discount} · ` : ''}${o.status === 'active' ? '待结算' : `实付 ¥${o.paid - o.refund} · 退 ¥${o.refund}`}</div></div></a>`) : empty('暂无订单')) }
+  },
+  '/feedback': async () => {
+    const l = await api('feedbacks')
+    return {
+      title: '用户反馈',
+      view: () => html`<section class="card"><textarea id="t" maxlength="500" placeholder="请描述您的问题或建议"></textarea></section><button class="btn block" data-act="ok">提交反馈</button>${l.length ? html`<div class="list">${l.map(f => html`<div><div class="grow"><b>${f.type}</b><p class="prose">${f.text}</p><small class="muted">${R.ymd(f.t)}</small></div><span class="org">${f.status}</span></div>`)}</div>` : ''}`,
+      actions: { async ok() { await api('feedback', { text: document.getElementById('t').value }); toast('感谢反馈'); refresh() } },
+    }
   },
   '/contract/:type': async ({ params }) => {
     const d = DOCS[params.type] || DOCS.service
