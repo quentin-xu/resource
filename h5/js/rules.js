@@ -18,7 +18,7 @@ export const RULES = {
   nearHours: 24, // 选择的时间距现在不足该值时，弹出温馨提示
   leadHours: 4, // 发起拼班至少提前几小时
   lessonMinutes: 60,
-  fixedLessons: 8, // 固定班需要余额覆盖的课次
+  fixedLessons: 4, // 固定班需要余额覆盖的课次（1 个月）
   maxStudents: 8,
   insurance: 8, // 每人赠送的保险面值
   sharePoints: 10,
