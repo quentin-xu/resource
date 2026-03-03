@@ -70,7 +70,7 @@ export function createMock({ storage, clock = () => Date.now() }) {
     const size = R.sizeOf(c.size)
     const venue = Seed.VENUES.find(v => v.id === c.venueId)
     const status = R.classStatus(c, t)
-    const mine = S.user && S.orders.find(o => o.classId === c.id)
+    const mine = S.user && S.orders.find(o => o.classId === c.id && o.status !== 'void')
     return {
       id: c.id, project: c.project, ages: c.ages, size: c.size, sizeName: size.name, min: size.min, max: size.max,
       start: c.start, end: c.end, closeAt: R.closeAt(c), status, cancelReason: R.cancelReason(c, t),
@@ -193,7 +193,7 @@ export function createMock({ storage, clock = () => Date.now() }) {
     async classDetail({ id }) { return viewClass(find(S.classes, id, '拼班')) },
     async myClasses() {
       user()
-      return S.orders.map(o => viewClass(S.classes.find(c => c.id === o.classId))).sort((a, b) => b.start - a.start)
+      return S.orders.filter(o => o.status !== 'void').map(o => viewClass(S.classes.find(c => c.id === o.classId))).sort((a, b) => b.start - a.start)
     },
     async quote(q) { user(); const r = quote(q); return { ...r, cls: undefined, students: r.students.map(s => ({ id: s.id, nick: s.nick })) } },
     async placeOrder(q) {
@@ -206,6 +206,8 @@ export function createMock({ storage, clock = () => Date.now() }) {
       const orderId = nextId() + 1000
       cls.members.push(...r.students.map(s => ({ name: s.nick, sex: s.sex, studentId: s.id, orderId })))
       if (q.couponId) S.coupons.find(c => c.id === +q.couponId).status = 'used'
+      // 同一班此前取消过的订单保留在支付记录中，但不再代表当前状态
+      S.orders.filter(o => o.classId === cls.id).forEach(o => { o.status = 'void' })
       S.orders.push({ id: orderId, classId: cls.id, studentIds: r.students.map(s => s.id), prepay: r.prepay, couponId: q.couponId ? +q.couponId : null, discount: r.discount, paid: r.pay, refund: 0, role, fixed: !!q.fixed, lock: r.lock, status: 'active', reviewed: false, createdAt: now() })
       money(-r.pay, `拼班 ${cls.id} 预付`)
       return { orderId, classId: cls.id }

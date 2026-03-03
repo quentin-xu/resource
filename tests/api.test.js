@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createMock } from '../h5/js/mock.js'
+import * as R from '../h5/js/rules.js'
+
+function setup() {
+  let t = new Date(2026, 4, 20, 10, 0).getTime()
+  const mem = {}
+  const api = createMock({ storage: { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v } }, clock: () => t })
+  return { api, mem, tick: h => { t += h * R.HOUR }, now: () => t }
+}
+const login = api => api('login', { type: 'wechat' })
+const day = (now, n) => R.ymd(R.addDays(now, n))
+const create = (now, o = {}) => ({ venueId: 1, project: '体适能', size: '4-6', ages: [3, 6], date: day(now, 3), time: '14:00', studentIds: [1], ...o })
+const rejects = (p, re) => assert.rejects(p, e => re.test(e.message))
+
+test('未登录不能下单', async () => { const { api, now } = setup(); await assert.rejects(api('placeOrder', create(now())), { code: 'UNAUTHORIZED' }) })
+
+test('发起后未成班，自动取消并全额退款，且只退一次', async () => {
+  const { api, now, tick } = setup(); await login(api)
+  const w0 = await api('wallet')
+  const { classId } = await api('placeOrder', create(now()))
+  assert.equal((await api('wallet')).balance, w0.balance - 110)
+  tick(24 * 3 + 2)
+  const c = await api('classDetail', { id: classId })
+  assert.equal(c.status, 'cancelled')
+  assert.equal(c.order.refund, 110)
+  const n = (await api('wallet')).ledger.filter(x => x.text.includes(`${classId} 取消`)).length
+  await api('home')
+  assert.equal(n, 1)
+  assert.equal((await api('wallet')).ledger.filter(x => x.text.includes(`${classId} 取消`)).length, 1)
+})
+
+test('余额始终等于流水合计', async () => {
+  const { api, now, tick } = setup(); await login(api)
+  await api('placeOrder', create(now())); await api('recharge', { amount: 100 }); tick(200)
+  const w = await api('wallet')
+  assert.equal(w.ledger.reduce((n, x) => n + x.n, 0), w.balance)
+})
+
+test('加入公开班：结课按实际人数多退', async () => {
+  const { api, tick } = setup(); await login(api)
+  const c = (await api('classes', { project: '体适能' })).find(x => x.size === '4-6' && x.status === 'recruiting')
+  await api('placeOrder', { classId: c.id, studentIds: [1, 2] })
+  await rejects(api('placeOrder', { classId: c.id, studentIds: [1] }), /已停止拼班|已加入/)
+  tick(48)
+  const d = await api('classDetail', { id: c.id })
+  assert.equal(d.status, 'finished')
+  assert.equal(d.order.refund, 20) // 6 人成班，110→100，两名学员
+})
+
+test('校验：名额、年龄、时间冲突、提前量、余额', async () => {
+  const { api, now } = setup(); await login(api)
+  const list = await api('classes')
+  const tight = list.find(x => x.size === '3-4' && x.left === 2)
+  await api('placeOrder', create(now()))
+  await rejects(api('quote', create(now())), /该时段已有其他课程/)
+  await rejects(api('quote', create(now(), { ages: [6, 12], time: '18:00' })), /岁范围内/)
+  await rejects(api('quote', create(now(), { date: day(now(), 0), time: '12:00' })), /至少需提前/)
+  await rejects(api('quote', create(now(), { date: day(now(), 30) })), /两周内/)
+  await rejects(api('quote', create(now(), { studentIds: [] })), /请选择上课学员/)
+  await rejects(api('quote', create(now(), { project: '不存在' })), /课程项目/)
+  assert.ok(tight)
+  await assert.rejects(api('placeOrder', create(now(), { date: day(now(), 5), studentIds: [1, 2], fixed: true, time: '10:00' })).then(() => api('placeOrder', create(now(), { date: day(now(), 6), studentIds: [1, 2], fixed: true }))), { code: 'INSUFFICIENT_BALANCE' })
+})
+
+test('固定班锁定余额，取消后释放', async () => {
+  const { api } = setup(); await login(api)
+  const c = (await api('myClasses')).find(x => x.order.fixed)
+  const a = await api('wallet'); assert.equal(a.locked, 330)
+  await api('setFixed', { id: c.order.id, fixed: false })
+  const b = await api('wallet'); assert.equal(b.locked, 0); assert.equal(b.available, a.available + 330)
+})
+
+test('退出后可重新加入，列表不重复', async () => {
+  const { api } = setup(); await login(api)
+  const c = (await api('classes')).find(x => x.status === 'recruiting' && x.ages[0] === 3 && !x.order)
+  await api('placeOrder', { classId: c.id, studentIds: [1] })
+  const o = (await api('classDetail', { id: c.id })).order
+  await api('cancelOrder', { id: o.id })
+  await rejects(api('cancelOrder', { id: o.id }), /已结束/)
+  assert.equal((await api('classDetail', { id: c.id })).joined, c.joined)
+  await api('placeOrder', { classId: c.id, studentIds: [1] })
+  assert.equal((await api('myClasses')).filter(x => x.id === c.id).length, 1)
+})
