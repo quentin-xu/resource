@@ -274,6 +274,10 @@ export function createMock({ storage, clock = () => Date.now() }) {
         (!q.project || c.tags.includes(q.project)) && (!q.age || (c.ages[0] <= q.age && c.ages[1] >= q.age)))
         .sort((a, b) => (q.sort === 'hours' ? b.hours - a.hours : b.score - a.score))
     },
+    async coach({ id }) {
+      const c = coachView(find(Seed.COACHES, id, '教练'))
+      return { ...c, classes: S.classes.filter(x => x.coachId === c.id && !x.cancelReason && x.start > now()).map(viewClass).sort((a, b) => a.start - b.start) }
+    },
     async coachSlots({ id, date }) {
       const out = {}
       for (let h = 7; h <= 20; h++) for (let m = 0; m < 60; m += 10) {
@@ -282,6 +286,32 @@ export function createMock({ storage, clock = () => Date.now() }) {
         out[time] = t >= now() + R.RULES.leadHours * R.HOUR && (!id || coachFree(+id, t))
       }
       return out
+    },
+    async follow({ id, on }) { user(); S.follows = S.follows.filter(x => x !== +id); if (on) S.follows.push(+id) },
+    async recommend({ id }) {
+      user()
+      if (!coachView(find(Seed.COACHES, id, '教练')).taught) fail('上过该教练的课后才能推荐')
+      if (!S.recommends.includes(+id)) S.recommends.push(+id)
+    },
+    async complain({ id, text: t }) {
+      user()
+      if (!coachView(find(Seed.COACHES, id, '教练')).taught) fail('上过该教练的课后才能投诉')
+      S.feedback.unshift({ id: nextId(), t: now(), type: '投诉教练', coachId: +id, text: text(t, '投诉内容', 500), status: '处理中' })
+    },
+    async application() { user(); return S.application },
+    async saveApplication({ submit, ...d }) {
+      user()
+      if (S.application && S.application.status === 'submitted') fail('申请已提交，正在审核中')
+      const keep = {}
+      for (const k of ['alias', 'name', 'sex', 'birthday', 'phone', 'city', 'experience', 'school', 'honor', 'realName', 'idNo', 'photos']) keep[k] = String(d[k] ?? '').trim().slice(0, 500)
+      if (submit) {
+        for (const [k, n] of [['alias', '花名'], ['name', '姓名'], ['sex', '性别'], ['birthday', '出生日期'], ['phone', '联系电话'], ['city', '所在城市'], ['realName', '真实姓名']]) text(keep[k], n)
+        if (!R.validPhone(keep.phone)) fail('请输入正确的联系电话')
+        if (!R.validIdCard(keep.idNo)) fail('证件号码格式不正确')
+        keep.idNo = R.mask(keep.idNo); keep.phone = R.mask(keep.phone)
+      } else keep.idNo = '' // 草稿不落盘完整证件号
+      S.application = { ...keep, status: submit ? 'submitted' : 'draft', t: now() }
+      return S.application
     },
 
     async wallet() { user(); return { balance: S.balance, locked: locked(), available: available(), ledger: S.ledger } },
