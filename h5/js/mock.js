@@ -247,13 +247,13 @@ export function createMock({ storage, clock = () => Date.now() }) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d.birthday || '') || d.birthday > R.ymd(now())) fail('请选择正确的出生日期')
       if (!['男', '女'].includes(d.sex)) fail('请选择宝贝性别')
       const next = { nick: text(d.nick, '宝贝昵称', 12), sex: d.sex, birthday: d.birthday }
-      // 编辑时证件留空表示不修改
+      // 编辑时证件留空表示不修改；证件只保存掩码
       if (!old || d.certNo || d.realName) {
         const realName = text(d.realName, '宝贝姓名', 30)
         if (!['身份证', '护照', '台胞证'].includes(d.certType)) fail('请选择证件类型')
         if (!R.validCert(d.certType, d.certNo || '')) fail('证件号码格式不正确')
         if (d.certType === '身份证' && d.certNo.slice(6, 14) !== d.birthday.replace(/-/g, '')) fail('出生日期与身份证不一致')
-        Object.assign(next, { realName, certType: d.certType, certNo: d.certNo })
+        Object.assign(next, { realName: realName[0] + '**', certType: d.certType, certNo: R.mask(d.certNo) })
       }
       if (old) return Object.assign(old, next)
       const s = { id: nextId(), ...next }

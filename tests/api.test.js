@@ -83,3 +83,11 @@ test('退出后可重新加入，列表不重复', async () => {
   await api('placeOrder', { classId: c.id, studentIds: [1] })
   assert.equal((await api('myClasses')).filter(x => x.id === c.id).length, 1)
 })
+
+test('证件只保存掩码', async () => {
+  const { api, mem } = setup(); await login(api)
+  await api('saveStudent', { nick: '皮球', sex: '男', birthday: '1949-12-31', realName: '张三', certType: '身份证', certNo: '11010519491231002X' })
+  const raw = Object.values(mem).join('')
+  assert.ok(!raw.includes('11010519491231002X') && !raw.includes('张三'))
+  await rejects(api('saveStudent', { nick: 'a', sex: '男', birthday: '2020-01-01', realName: 'b', certType: '身份证', certNo: '11010519491231002X' }), /不一致/)
+})
