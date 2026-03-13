@@ -299,6 +299,20 @@ async function confirmPage({ paint }) {
   }
 }
 
+/* ---------- 评价 ---------- */
+async function reviewPage({ params, paint }) {
+  const c = (await api('myClasses')).find(x => x.order.id === +params.id)
+  if (!c) throw Object.assign(new Error('订单不存在'), { code: 'NOT_FOUND' })
+  let n = 0; let text = ''
+  return {
+    title: '课程评价',
+    view: () => html`<section class="card" style="text-align:center"><h2>请给教练做个评价吧</h2><p class="muted" style="margin-bottom:12px">${c.coach ? c.coach.name : '平台教练'} · ${c.project} · ${R.md(c.start)}</p><div class="rate">${[1, 2, 3, 4, 5].map(i => html`<button data-act="star" data-v="${i}" class="${i <= n ? 'on' : ''}" aria-label="${i} 星">${icon('star')}</button>`)}</div></section>
+    <section class="card"><textarea name="t" maxlength="200" placeholder="聊聊这次上课您的感受">${text}</textarea><p class="muted" style="text-align:right" id="cnt">${text.length}/200</p></section><button class="btn green block" data-act="ok">提交评价</button>`,
+    input(el) { if (el.name === 't') { text = el.value; document.getElementById('cnt').textContent = `${text.length}/200` } },
+    actions: { star: ({ v }) => { n = +v; paint() }, async ok() { await api('review', { id: c.order.id, stars: n, text }); toast(`感谢评价，积分 +${R.RULES.reviewPoints}`); back() } },
+  }
+}
+
 /* ---------- 学员信息 ---------- */
 async function studentPage({ params }) {
   const list = await api('students')
@@ -315,12 +329,6 @@ async function studentPage({ params }) {
 
 export default {
   '/book': () => { go('/book/join', true) },
-  '/book/join': joinPage,
-  '/book/create': createPage,
-  '/book/mine': minePage,
-  '/book/history': historyPage,
-  '/class/:id': detailPage,
-  '/join/:id': joinForm,
-  '/confirm': confirmPage,
-  '/student/:id': studentPage,
+  '/book/join': joinPage, '/book/create': createPage, '/book/mine': minePage, '/book/history': historyPage,
+  '/class/:id': detailPage, '/join/:id': joinForm, '/confirm': confirmPage, '/review/:id': reviewPage, '/student/:id': studentPage,
 }

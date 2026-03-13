@@ -238,6 +238,17 @@ export function createMock({ storage, clock = () => Date.now() }) {
       if (!fixed) o.lock = 0
       o.fixed = !!fixed
     },
+    async review({ id, stars, text: t }) {
+      user()
+      const o = find(S.orders, id, '订单')
+      if (o.status !== 'settled') fail('结课后才能评价')
+      if (o.reviewed) fail('您已评价过该课程')
+      if (!(stars >= 1 && stars <= 5)) fail('请选择星级')
+      const c = S.classes.find(x => x.id === o.classId)
+      S.reviews.unshift({ coachId: c.coachId, stars: Math.round(stars), name: '匿名用户', text: text(t, '上课感受'), t: now() })
+      o.reviewed = true
+      addPoints(R.RULES.reviewPoints, '评价课程')
+    },
 
     async students() { user(); return S.students.map(s => ({ ...s, age: R.ageOf(s.birthday, now()) })) },
     async saveStudent(d) {
