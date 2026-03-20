@@ -333,12 +333,25 @@ export function createMock({ storage, clock = () => Date.now() }) {
     },
     async orders() { user(); return S.orders.map(o => ({ ...o, project: S.classes.find(c => c.id === o.classId).project })).sort((a, b) => b.createdAt - a.createdAt) },
     async coupons() { return S.coupons.map(c => ({ ...c, status: S.user ? c.status : 'new' })) },
+    async claimCoupon({ id }) { user(); const c = find(S.coupons, id, '优惠券'); if (c.status !== 'new') fail('您已领取过'); c.status = 'claimed' },
+    async points() { user(); return { points: S.points, log: S.pointLog } },
     async shared() {
       if (!S.user || S.lastShareDay === R.ymd(now())) return { points: 0 }
       S.lastShareDay = R.ymd(now())
       addPoints(R.RULES.sharePoints, '每日分享')
       return { points: R.RULES.sharePoints }
     },
+    async goods() { return Seed.GOODS },
+    async goodsDetail({ id }) { return find(Seed.GOODS, id, '商品') },
+    async redeem({ id, spec }) {
+      user()
+      const g = find(Seed.GOODS, id, '商品')
+      for (const [k, list] of Object.entries(g.specs)) if (!spec || !list.includes(spec[k])) fail(`请选择${k}`)
+      if (S.points < g.points) fail('积分不足')
+      addPoints(-g.points, `兑换 ${g.name}`)
+      S.redeems.unshift({ id: nextId(), t: now(), name: g.name, art: g.art, spec: Object.values(spec).join(' / '), points: g.points, status: '待发放' })
+    },
+    async redeems() { user(); return S.redeems },
     async feedback({ text: t }) { user(); S.feedback.unshift({ id: nextId(), t: now(), type: '意见反馈', text: text(t, '反馈内容', 500), status: '处理中' }) },
     async feedbacks() { user(); return S.feedback },
   }

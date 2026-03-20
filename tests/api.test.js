@@ -84,10 +84,32 @@ test('退出后可重新加入，列表不重复', async () => {
   assert.equal((await api('myClasses')).filter(x => x.id === c.id).length, 1)
 })
 
+test('优惠券：领取后抵扣一次，取消退回', async () => {
+  const { api, now } = setup(); await login(api)
+  await rejects(api('quote', create(now(), { couponId: 1 })), /不可用/)
+  await api('claimCoupon', { id: 1 })
+  const { classId } = await api('placeOrder', create(now(), { couponId: 1 }))
+  const o = (await api('classDetail', { id: classId })).order
+  assert.equal(o.paid, 42)
+  assert.equal((await api('coupons'))[0].status, 'used')
+  await api('cancelOrder', { id: o.id })
+  assert.equal((await api('coupons'))[0].status, 'claimed')
+})
+
 test('证件只保存掩码', async () => {
   const { api, mem } = setup(); await login(api)
   await api('saveStudent', { nick: '皮球', sex: '男', birthday: '1949-12-31', realName: '张三', certType: '身份证', certNo: '11010519491231002X' })
   const raw = Object.values(mem).join('')
   assert.ok(!raw.includes('11010519491231002X') && !raw.includes('张三'))
   await rejects(api('saveStudent', { nick: 'a', sex: '男', birthday: '2020-01-01', realName: 'b', certType: '身份证', certNo: '11010519491231002X' }), /不一致/)
+})
+
+test('积分：不足不可兑换；分享每日一次；评价仅一次', async () => {
+  const { api } = setup(); await login(api)
+  await api('redeem', { id: 1, spec: { 尺寸: '5号', 颜色: '蓝色' } })
+  await rejects(api('redeem', { id: 1, spec: { 尺寸: '5号', 颜色: '蓝色' } }), /积分不足/)
+  assert.equal((await api('shared')).points, 10); assert.equal((await api('shared')).points, 0)
+  const c = (await api('myClasses')).find(x => x.order.status === 'settled')
+  await api('review', { id: c.order.id, stars: 5, text: '好' })
+  await rejects(api('review', { id: c.order.id, stars: 5, text: '好' }), /已评价/)
 })

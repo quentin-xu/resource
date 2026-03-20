@@ -49,7 +49,7 @@ async function minePage() {
     view: () => html`<a class="media" href="#${u ? '/profile' : '/login'}">${avatar(u ? u.name : '我', 'lg', u ? u.avatar : '')}<div class="grow" style="justify-content:center"><h3>${u ? u.name : '微信用户 / 登录'} ${u && u.role === 'user' ? html`<small class="grn">lv1</small>` : ''}</h3><span class="muted">${u ? '编辑资料' : '点击登录'} ›</span></div></a>
     ${u && u.role === 'coach' ? html`<div class="list">${link('bio', html`<b>教练工作台</b>`, '/work')}</div>` : ''}
     <div class="list">${link('record', '我的班课记录', '/book/mine')}${link('schedule', '我的课程表', '/book/history')}${link('students', '学员管理', '/students')}</div>
-    <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}${link('orders', '我的支付订单', '/orders')}</div>
+    <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}${link('orders', '我的支付订单', '/orders')}${link('coupon', '优惠券', '/coupons')}${link('points', '我的积分', '/points', u ? html`<span>${s.points}</span>` : '')}${link('exchange', '兑换中心', '/redeems')}</div>
     <div class="list">${link('contract', '服务合同', '/contract/service')}${link('feedback', '用户反馈', '/feedback')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button>${link('join', '加入我们', '/coach-apply')}</div>
     ${isDemo ? html`<p class="muted" style="text-align:center">演示环境 · 数据仅保存在本机</p>` : ''}`,
     actions: { service: contactSheet },
