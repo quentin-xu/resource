@@ -325,6 +325,23 @@ export function createMock({ storage, clock = () => Date.now() }) {
       return S.application
     },
 
+    async activities({ mine } = {}) {
+      if (mine) user()
+      return Seed.activities(now()).map(a => {
+        const on = S.activityJoined.includes(a.id)
+        return { ...a, joined: a.joined + (on && a.id !== 5 ? 1 : 0), signed: !!S.user && on, ended: !!a.start && a.start < now() }
+      }).filter(a => (mine ? a.signed : !a.ended))
+    },
+    async activity({ id }) { const all = [...await H.activities(), ...(S.user ? await H.activities({ mine: true }) : [])]; return find(all, id, '活动') },
+    async signActivity({ id, on }) {
+      user()
+      const a = await H.activity({ id })
+      if (a.ended) fail('活动已结束')
+      if (on && !a.signed && a.limit && a.joined >= a.limit) fail('报名人数已满')
+      S.activityJoined = S.activityJoined.filter(x => x !== a.id)
+      if (on) S.activityJoined.push(a.id)
+    },
+
     async wallet() { user(); return { balance: S.balance, locked: locked(), available: available(), ledger: S.ledger } },
     async recharge({ amount }) {
       user()

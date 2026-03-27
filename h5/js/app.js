@@ -3,7 +3,8 @@ import home from './pages/home.js'
 import book from './pages/book.js'
 import coach from './pages/coach.js'
 import mall from './pages/mall.js'
+import activity from './pages/activity.js'
 import mine from './pages/mine.js'
 
-for (const m of [home, book, coach, mall, mine]) register(m)
+for (const m of [home, book, coach, mall, activity, mine]) register(m)
 start()
