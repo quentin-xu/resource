@@ -9,6 +9,12 @@ export default {
   apiMode: 'demo',
   apiBase: '/h5api',
 
+  wechat: {
+    // 配好 wechat/config.php 后改为 true，启用网页授权和 JSSDK
+    enabled: false,
+    endpoint: 'wechat/index.php',
+  },
+
   service: {
     name: '小婉',
     wechat: 'wwc_081215',
