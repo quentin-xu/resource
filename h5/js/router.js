@@ -98,6 +98,9 @@ setInterval(() => {
 }, 1000)
 
 export function start() {
+  // 分享链接 ?r=/class/118 → #/class/118。只改 hash，保持 JSSDK 签名所用 URL 不变
+  const r = new URLSearchParams(location.search).get('r')
+  if (!location.hash && r && /^\/[^/\\]/.test(r)) location.replace('#' + r)
   if (inWechat) document.documentElement.classList.add('wx')
   addEventListener('hashchange', () => { closeLayer(); load(true) })
   load(true)

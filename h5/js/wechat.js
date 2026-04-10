@@ -34,7 +34,8 @@ export function initWechat() {
   })().catch(e => { console.warn('[wechat]', e.message); return null }))
 }
 
-export const shareUrl = path => `${location.origin}${location.pathname}#${path}`
+/** 分享链接用 ?r= 承载路由：部分客户端会丢弃 # 之后的内容 */
+export const shareUrl = path => `${location.origin}${location.pathname}?r=${encodeURIComponent(path)}`
 
 export async function setShare({ title, desc, path }) {
   const wx = await initWechat()
