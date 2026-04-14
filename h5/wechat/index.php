@@ -118,7 +118,7 @@ try {
                 $u = http_json(API . '/sns/userinfo?' . http_build_query(['access_token' => $t['access_token'], 'openid' => $t['openid'], 'lang' => 'zh_CN']));
                 session_regenerate_id(true);
                 // openid 只留在服务端会话，供后续用户绑定使用
-                $_SESSION['wx'] = ['openid' => $u['openid'], 'unionid' => $u['unionid'] ?? '', 'nickname' => $u['nickname'] ?? '', 'avatar' => $u['headimgurl'] ?? ''];
+                $_SESSION['wx'] = ['openid' => $u['openid'], 'unionid' => $u['unionid'] ?? '', 'nickname' => $u['nickname'] ?? '', 'avatar' => preg_replace('#^http:#', 'https:', $u['headimgurl'] ?? '')];
             }
             header('Location: ' . $home . '#' . $route);
             exit;
