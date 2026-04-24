@@ -113,3 +113,24 @@ test('积分：不足不可兑换；分享每日一次；评价仅一次', async
   await api('review', { id: c.order.id, stars: 5, text: '好' })
   await rejects(api('review', { id: c.order.id, stars: 5, text: '好' }), /已评价/)
 })
+
+test('教练端权限、接单、请假', async () => {
+  const { api, now } = setup(); await login(api)
+  await assert.rejects(api('coachJobs'), { code: 'FORBIDDEN' })
+  const { classId } = await api('placeOrder', create(now(), { coachId: 1 }))
+  await rejects(api('login', { type: 'coach', account: 'x', password: 'y' }), /错误/)
+  await api('login', { type: 'coach', account: '13800000000', password: '123456' })
+  assert.equal((await api('coachJobs')).find(x => x.id === classId).source, '用户指定')
+  await api('coachAccept', { id: classId, on: true })
+  await rejects(api('coachAccept', { id: classId, on: true }), /已被接单/)
+  await api('coachLeave', { id: classId })
+  assert.equal((await api('classDetail', { id: classId })).coach, null)
+})
+
+test('教练关闭日期后不可预约', async () => {
+  const { api, now } = setup()
+  await api('login', { type: 'coach', account: '13800000000', password: '123456' })
+  await api('setCoachTime', { date: day(now(), 3) })
+  const s = await api('coachSlots', { id: 1, date: day(now(), 3) })
+  assert.ok(Object.values(s).every(v => !v))
+})

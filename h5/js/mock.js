@@ -371,6 +371,77 @@ export function createMock({ storage, clock = () => Date.now() }) {
     async redeems() { user(); return S.redeems },
     async feedback({ text: t }) { user(); S.feedback.unshift({ id: nextId(), t: now(), type: '意见反馈', text: text(t, '反馈内容', 500), status: '处理中' }) },
     async feedbacks() { user(); return S.feedback },
+
+    /* ---------- 教练端 ---------- */
+    async coachHome() {
+      const { coachId } = coachUser()
+      const own = S.classes.filter(c => c.coachId === coachId && !c.cancelReason && c.end > now())
+      return {
+        coach: coachView(Seed.COACHES.find(c => c.id === coachId)), balance: S.coachSide.balance, bio: S.coachSide.bio,
+        pending: S.classes.filter(c => canTake(c, coachId)).length, upcoming: own.filter(c => c.accepted).map(viewClass).sort((a, b) => a.start - b.start),
+      }
+    },
+    async coachJobs() { const { coachId } = coachUser(); return S.classes.filter(c => canTake(c, coachId)).map(c => ({ ...viewClass(c), source: c.leave ? '代课' : c.coachId ? '用户指定' : '系统推荐' })).sort((a, b) => a.start - b.start) },
+    async coachAccept({ id, on }) {
+      const { coachId } = coachUser()
+      const c = find(S.classes, id, '拼班')
+      if (!canTake(c, coachId)) fail('该课程已被接单或已取消')
+      if (!on) { if (c.coachId === coachId) c.coachId = null; c.declined = true; return }
+      if (!coachFree(coachId, c.start, c.id)) fail('该时段您已有课程或未开放')
+      Object.assign(c, { coachId, accepted: true, leave: false })
+    },
+    async coachLeave({ id }) {
+      const { coachId } = coachUser()
+      const c = find(S.classes, id, '拼班')
+      if (c.coachId !== coachId || !c.accepted) fail('这不是您的课程')
+      if (now() >= c.start - R.RULES.cancelHours * R.HOUR) fail(`上课前 ${R.RULES.cancelHours} 小时内请联系客服请假`)
+      Object.assign(c, { coachId: null, accepted: false, leave: true, declined: true })
+    },
+    async coachTime() { coachUser(); return { closed: S.coachSide.closed } },
+    async setCoachTime({ mode, date }) {
+      coachUser()
+      const days = Array.from({ length: 60 }, (_, i) => R.ymd(R.addDays(now(), i)))
+      const weekend = d => [0, 6].includes(new Date(d + 'T00:00:00').getDay())
+      const set = new Set(S.coachSide.closed)
+      if (mode === 'all') set.clear()
+      else if (mode === 'none') days.forEach(d => set.add(d))
+      else if (mode === 'weekend') days.forEach(d => (weekend(d) ? set.delete(d) : set.add(d)))
+      else if (mode === 'weekday') days.forEach(d => (weekend(d) ? set.add(d) : set.delete(d)))
+      else if (days.includes(date)) set.has(date) ? set.delete(date) : set.add(date)
+      else fail('只能设置未来 60 天')
+      S.coachSide.closed = [...set]
+      return { closed: S.coachSide.closed }
+    },
+    async coachClass({ id }) {
+      const { coachId } = coachUser()
+      const c = find(S.classes, id, '拼班')
+      if (c.coachId !== coachId) fail('这不是您的课程', 'FORBIDDEN')
+      return { ...viewClass(c), notes: S.coachSide.notes[c.id] || { plan: '', summary: '', absent: [] } }
+    },
+    async saveCoachClass({ id, plan, summary, absent }) {
+      const c = await H.coachClass({ id })
+      S.coachSide.notes[c.id] = { plan: String(plan || '').slice(0, 1000), summary: String(summary || '').slice(0, 1000), absent: (absent || []).map(Number) }
+    },
+    async coachClasses() { const { coachId } = coachUser(); return S.classes.filter(c => c.coachId === coachId && c.accepted).map(viewClass).sort((a, b) => b.start - a.start) },
+    async coachStudents() {
+      const { coachId } = coachUser()
+      const map = {}
+      for (const c of S.classes.filter(x => x.coachId === coachId && x.accepted && !x.cancelReason)) for (const m of c.members) {
+        const s = map[m.name] || (map[m.name] = { name: m.name, sex: m.sex, done: 0, todo: 0, projects: [] })
+        c.end < now() ? s.done++ : s.todo++
+        if (!s.projects.includes(c.project)) s.projects.push(c.project)
+      }
+      return Object.values(map)
+    },
+    async saveBio({ school, certs, intro }) { coachUser(); S.coachSide.bio = { school: text(school, '毕业院校', 60), certs: String(certs || '').slice(0, 500), intro: String(intro || '').slice(0, 500), status: '待审核' } },
+    async withdraw({ amount }) {
+      coachUser()
+      if (!Number.isInteger(amount) || amount < 1) fail('请输入提现金额')
+      if (amount > S.coachSide.balance) fail('余额不足')
+      S.coachSide.balance -= amount
+      S.coachSide.withdraws.unshift({ t: now(), amount, status: '处理中' })
+    },
+    async withdraws() { coachUser(); return S.coachSide.withdraws },
   }
   const canTake = (c, coachId) => !c.accepted && !c.declined && !c.cancelReason && c.start > now() &&
     R.classStatus(c, now()) !== 'cancelled' && (!c.coachId || c.coachId === coachId)
