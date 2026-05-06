@@ -50,7 +50,7 @@ async function minePage() {
     ${u && u.role === 'coach' ? html`<div class="list">${link('bio', html`<b>教练工作台</b>`, '/work')}</div>` : ''}
     <div class="list">${link('record', '我的班课记录', '/book/mine')}${link('schedule', '我的课程表', '/book/history')}${link('students', '学员管理', '/students')}${link('activity', '我的活动记录', '/activities/mine')}</div>
     <div class="list">${link('card', '我的会员卡', '/card', u ? html`<span>余额 ¥${s.balance}</span><b class="grn">充值</b>` : '')}${link('orders', '我的支付订单', '/orders')}${link('coupon', '优惠券', '/coupons')}${link('points', '我的积分', '/points', u ? html`<span>${s.points}</span>` : '')}${link('exchange', '兑换中心', '/redeems')}</div>
-    <div class="list">${link('contract', '服务合同', '/contract/service')}${link('feedback', '用户反馈', '/feedback')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button>${link('join', '加入我们', '/coach-apply')}</div>
+    <div class="list">${link('contract', '服务合同', '/contract/service')}${link('honor', '分享海报', '/poster')}${link('feedback', '用户反馈', '/feedback')}<button data-act="service" style="border-bottom:1px solid var(--line)"><img src="img/icons/service.svg" alt=""><span class="grow">联系客服</span>${icon('right')}</button>${link('join', '加入我们', '/coach-apply')}</div>
     ${isDemo ? html`<p class="muted" style="text-align:center">演示环境 · 数据仅保存在本机</p>` : ''}`,
     actions: { service: contactSheet },
   }
@@ -61,6 +61,25 @@ const DOCS = {
   safety: ['安全与保险须知', [['课前', '请如实告知孩子的健康状况，穿着运动服装与运动鞋，自备饮水。'], ['课中', '请听从教练安排。如孩子身体不适，请立即告知教练。'], ['保险', '平台为正式课学员赠送运动责任保险，承保范围以保险公司出具的保单为准。']]],
   privacy: ['隐私政策', [['我们收集的信息', '微信昵称与头像、手机号、学员昵称与出生日期、学员证件信息、位置信息。'], ['用途', '手机号用于教练联系上课；证件信息仅用于购买保险；位置用于计算与场地的距离。'], ['儿童信息', '学员信息由监护人填写并授权使用，可随时在“学员管理”中修改或删除。'], ['保存与安全', '证件信息加密保存，页面仅展示脱敏内容。']]],
   coach: ['教练合同', [['授课要求', '教练需手动确认接单，按时到场，课后填写课堂总结与出勤。'], ['请假', '请假需提前在工作台提交，由平台安排代课。'], ['评价', `累计 ${R.RULES.badReviewLimit} 次差评（${R.RULES.badReviewStars} 星及以下），取消授课资格。`]]],
+}
+
+/** 海报：Canvas 合成后转为图片，微信内可长按保存或发送 */
+async function drawPoster() {
+  const W = 600; const H = 900
+  const cv = Object.assign(document.createElement('canvas'), { width: W, height: H })
+  const g = cv.getContext('2d')
+  g.fillStyle = '#eca435'; g.fillRect(0, 0, W, H)
+  g.fillStyle = '#3b9c54'; g.beginPath(); g.ellipse(120, 560, 420, 190, 0, 0, 7); g.fill()
+  g.fillStyle = '#8ccb9b'; g.beginPath(); g.ellipse(520, 580, 340, 150, 0, 0, 7); g.fill()
+  g.fillStyle = '#fff'; g.fillRect(0, 560, W, 340)
+  g.fillStyle = '#26231e'; g.font = 'bold 64px sans-serif'; g.fillText('把体育课', 48, 220); g.fillText('带到家门口', 48, 304)
+  g.font = '28px sans-serif'; g.fillText(`${config.brand} ${config.slogan}`, 48, 120)
+  g.fillText('长按识别二维码', 300, 700); g.font = '24px sans-serif'; g.fillStyle = '#6b665e'; g.fillText('和小伙伴一起拼班上课', 300, 745)
+  const qr = window.qrcode(0, 'M'); qr.addData(shareUrl('/')); qr.make()
+  const n = qr.getModuleCount(); const size = Math.floor(210 / n)
+  g.fillStyle = '#000'
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect(52 + x * size, 625 + y * size, size, size)
+  return cv.toDataURL('image/png')
 }
 
 export default {
@@ -116,5 +135,9 @@ export default {
   '/contract/:type': async ({ params }) => {
     const d = DOCS[params.type] || DOCS.service
     return { title: d[0], view: () => html`<div class="note">以下为页面示例文本，正式上线前需替换为经法务确认的版本。</div>${d[1].map(([h, t]) => html`<section class="card"><h2>${h}</h2><p>${t}</p></section>`)}` }
+  },
+  '/poster': async () => {
+    const src = await drawPoster()
+    return { title: '分享海报', view: () => html`<div class="poster"><p style="text-align:center;padding-top:18px">长按图片发送给朋友或保存到手机</p><img src="${src}" alt="${config.brand} 分享海报"></div><button class="btn block" data-act="copy">复制链接</button>`, actions: { copy: () => copy(shareUrl('/')) } }
   },
 }
