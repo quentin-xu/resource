@@ -4,7 +4,7 @@ import { html, icon, avatar, empty, calendar, shiftMonth, confirmBox, promptBox,
 import { STATUS } from '../parts.js'
 import * as R from '../rules.js'
 
-const link = (img, t, to, extra) => html`<a href="#${to}"><img src="img/icons/${img}.svg" alt=""><span class="grow">${t}</span>${extra}${icon('right')}</a>`
+const link = (img, t, to, extra) => html`<a href="#${to}"><img src="img/icons/${img}.png" alt=""><span class="grow">${t}</span>${extra}${icon('right')}</a>`
 const lesson = (c, right) => html`<div class="cls"><a href="#/work/class/${c.id}"><div class="line"><b>${c.project}</b><span class="grow muted">拼班号 ${c.id}</span><span class="tag o">${STATUS[c.status]}</span></div><p class="muted">${R.span(c)}</p><p class="muted">${c.venue.district} ${c.venue.name} · ${c.ages.join('-')}岁 · ${c.joined}/${c.max}人</p></a>${right}</div>`
 
 export default {

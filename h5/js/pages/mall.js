@@ -10,7 +10,7 @@ export default {
     const [s, goods] = await Promise.all([api('session'), api('goods')])
     return {
       tab: '商城', nav: true, title: '积分商城',
-      view: () => html`<section class="card line"><img src="img/icons/points.svg" width="30" alt=""><span class="grow">${s.user ? html`<b style="font-size:20px">${s.points}</b> 积分` : '登录后查看积分'}</span><a href="#/points">${s.user ? '积分明细' : '去登录'} ›</a></section>
+      view: () => html`<section class="card line"><img src="img/icons/points.png" width="30" alt=""><span class="grow">${s.user ? html`<b style="font-size:20px">${s.points}</b> 积分` : '登录后查看积分'}</span><a href="#/points">${s.user ? '积分明细' : '去登录'} ›</a></section>
       <h2 class="sec">热销商品<a href="#/redeems">兑换记录 ›</a></h2><div class="goods">${goods.map(g => html`<a href="#/goods/${g.id}">${art(g.art)}<h3 style="font-size:15px">${g.name}</h3><span class="red">${g.points} 积分</span></a>`)}</div>
       <a class="media" href="${config.mallUrl}"><img src="img/logo.png" width="52" height="52" alt=""><div class="grow"><h3>官网运动商城</h3><span class="muted">运动器械、户外装备现金购买</span></div>${icon('right')}</a>`,
     }
