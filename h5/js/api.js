@@ -3,9 +3,11 @@ import config from './config.js'
 import { createMock, ApiError } from './mock.js'
 
 async function remote(name, params) {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 15000)
   try {
     const res = await fetch(`${config.apiBase}/${name}`, {
-      method: 'POST', credentials: 'same-origin',
+      method: 'POST', credentials: 'same-origin', signal: ctl.signal,
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params || {}),
     })
     const body = await res.json()
@@ -14,7 +16,7 @@ async function remote(name, params) {
   } catch (e) {
     if (e instanceof ApiError) throw e
     throw new ApiError('网络异常，请稍后重试', 'NETWORK')
-  }
+  } finally { clearTimeout(timer) }
 }
 
 const mock = createMock({ storage: localStorage })
