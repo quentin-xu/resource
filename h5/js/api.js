@@ -2,6 +2,12 @@
 import config from './config.js'
 import { createMock, ApiError } from './mock.js'
 
+const memory = {}
+const fallback = { getItem: k => memory[k] ?? null, setItem: (k, v) => { memory[k] = v } }
+function storage() {
+  try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage } catch { return fallback }
+}
+
 async function remote(name, params) {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 15000)
@@ -19,7 +25,7 @@ async function remote(name, params) {
   } finally { clearTimeout(timer) }
 }
 
-const mock = createMock({ storage: localStorage })
+const mock = createMock({ storage: storage() })
 // 串行执行，避免并发读写互相覆盖
 let queue = Promise.resolve()
 const local = (name, params) => (queue = queue.catch(() => {}).then(() => mock(name, params)))
