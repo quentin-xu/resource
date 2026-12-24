@@ -1,54 +1,75 @@
-"""把 docs/issues/ 导入 GitHub。
+"""把 docs/issues/ 按原日期导入 GitHub。
 
-  python3 tools/import_issues.py 用户名/仓库名          只预览，不会创建
-  python3 tools/import_issues.py 用户名/仓库名 --run    正式创建
+  python3 tools/import_issues.py 用户名/仓库名               只预览，不会创建
+  python3 tools/import_issues.py 用户名/仓库名 --run         正式创建
+  python3 tools/import_issues.py 用户名/仓库名 --run -n 1    只创建前 1 条，用于试运行
 
-需先安装 GitHub CLI 并执行 gh auth login。目标仓库应没有任何 issue 和 PR，否则编号对不上。
-所有内容都会以当前登录账号发布，原作者和日期写在正文里。
+需先安装 GitHub CLI 并执行 gh auth login，账号要有仓库的管理员权限。
+使用 GitHub 的 issue 导入接口（预览功能），可保留创建、回复和关闭时间。
+编号由 GitHub 顺序分配，必须与文件编号一致，否则停止。中断后重新执行会继续。
+所有内容都会以当前登录账号发布，原作者写在正文里。
 """
-import re, subprocess, sys
+import json, re, subprocess, sys, time
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent.parent / 'docs' / 'issues'
+ACCEPT = 'Accept: application/vnd.github.golden-comet-preview+json'
 NOTE = '> 模拟内容，用于演示项目协作过程\n\n'
+TIME = r'(\d{4}-\d\d-\d\d) (\d\d:\d\d)'
+
+def iso(text):
+    return '{}T{}:00+08:00'.format(*re.search(TIME, text).groups())
 
 def parse(path):
     head, *msgs = path.read_text(encoding='utf-8').split('\n---\n\n**')
     number, title = re.match(r'# #(\d+) (.+)', head).groups()
-    return {
-        'number': int(number), 'title': title,
-        'label': re.search(r'标签：(.+)', head)[1],
-        'closed': '状态：已关闭' in head,
-        'messages': ['**' + m.strip() for m in msgs],
-    }
+    msgs = ['**' + m.strip() for m in msgs]
+    times = [iso(m.split('\n', 1)[0]) for m in msgs]
+    closed = re.search(r'状态：已关闭（(.+)）', head)
+    issue = {'title': title, 'body': NOTE + msgs[0], 'created_at': times[0], 'updated_at': times[-1],
+             'labels': [re.search(r'标签：(.+)', head)[1]], 'closed': bool(closed)}
+    if closed:
+        issue['closed_at'] = issue['updated_at'] = iso(closed[1])
+    return int(number), {'issue': issue, 'comments': [{'body': m, 'created_at': t} for m, t in zip(msgs[1:], times[1:])]}
 
-def gh(*args, text=None):
-    return subprocess.run(['gh', *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+def gh(*args, data=None):
+    text = json.dumps(data) if data is not None else None
+    return subprocess.run(['gh', 'api', *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+
+def import_one(repo, payload):
+    job = json.loads(gh('-X', 'POST', '-H', ACCEPT, f'repos/{repo}/import/issues', '--input', '-', data=payload))
+    for _ in range(60):
+        if job['status'] == 'imported':
+            return int(job['issue_url'].rsplit('/', 1)[-1])
+        if job['status'] == 'failed':
+            sys.exit(f"导入失败：{job.get('errors')}")
+        time.sleep(1)
+        job = json.loads(gh('-H', ACCEPT, f"repos/{repo}/import/issues/{job['id']}"))
+    sys.exit('等待超时，请到 GitHub 确认该条是否已创建，再重新执行。')
 
 def main():
-    args = [a for a in sys.argv[1:] if a != '--run']
-    if len(args) != 1 or not re.fullmatch(r'[\w.-]+/[\w.-]+', args[0]):
+    args = sys.argv[1:]
+    run = '--run' in args
+    limit = int(args[args.index('-n') + 1]) if '-n' in args else None
+    if not args or not re.fullmatch(r'[\w.-]+/[\w.-]+', args[0]):
         sys.exit(__doc__)
-    repo, items = args[0], [parse(p) for p in sorted(DIR.glob('[0-9]*.md'))]
-    if '--run' not in sys.argv:
-        for i in items:
-            print(f"#{i['number']} [{i['label']}] {i['title']}（{'关闭' if i['closed'] else '打开'}，{len(i['messages']) - 1} 条回复）")
+    repo, items = args[0], [parse(p) for p in sorted(DIR.glob('[0-9]*.md'))][:limit]
+    if not run:
+        for n, p in items:
+            print(f"#{n} {p['issue']['created_at'][:10]} [{p['issue']['labels'][0]}] {p['issue']['title']}（{'关闭' if p['issue']['closed'] else '打开'}，{len(p['comments'])} 条回复）")
         print(f'\n共 {len(items)} 条。这是预览，加 --run 才会在 {repo} 创建。')
         return
-    # GitHub 的 issue 与 PR 共用编号，任何已有记录都会让 #编号 错位
-    if gh('api', f'repos/{repo}/issues?state=all&per_page=1', '--jq', 'length') != '0':
-        sys.exit(f'{repo} 已有 issue 或 PR，为避免编号错位和重复创建，已停止。')
-    for label in sorted({i['label'] for i in items}):
-        gh('label', 'create', label, '--repo', repo, '--force')
-    for i in items:
-        url = gh('issue', 'create', '--repo', repo, '--title', i['title'], '--label', i['label'], '--body-file', '-', text=NOTE + i['messages'][0])
-        if url.rsplit('/', 1)[-1] != str(i['number']):
-            sys.exit(f"编号不一致：应为 #{i['number']}，实际为 {url}，已停止。")
-        for m in i['messages'][1:]:
-            gh('issue', 'comment', url, '--body-file', '-', text=m)
-        if i['closed']:
-            gh('issue', 'close', url)
-        print(url)
+    raw = gh('--paginate', f'repos/{repo}/issues?state=all&per_page=100', '--jq', '.[] | [.number, .title] | @json')
+    done = dict(map(json.loads, raw.splitlines()))
+    for n, payload in items:
+        if n in done:
+            if done[n] != payload['issue']['title']:
+                sys.exit(f'#{n} 已被其他内容占用，已停止。')
+            continue
+        got = import_one(repo, payload)
+        if got != n:
+            sys.exit(f'编号不一致：应为 #{n}，实际为 #{got}，已停止。')
+        print(f'https://github.com/{repo}/issues/{n}', flush=True)
 
 if __name__ == '__main__':
     try:
