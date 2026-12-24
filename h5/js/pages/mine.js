@@ -134,7 +134,7 @@ export default {
   },
   '/contract/:type': async ({ params }) => {
     const d = DOCS[params.type] || DOCS.service
-    return { title: d[0], view: () => html`<div class="note">以下为页面示例文本，正式上线前需替换为经法务确认的版本。</div>${d[1].map(([h, t]) => html`<section class="card"><h2>${h}</h2><p>${t}</p></section>`)}` }
+    return { title: d[0], view: () => html`<div class="note">以下为页面示例文本，正式上线前需替换为经确认的版本。</div>${d[1].map(([h, t]) => html`<section class="card"><h2>${h}</h2><p>${t}</p></section>`)}` }
   },
   '/poster': async () => {
     const src = await drawPoster()
